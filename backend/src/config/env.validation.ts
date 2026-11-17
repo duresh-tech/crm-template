@@ -1,0 +1,140 @@
+import { z } from 'zod';
+
+/**
+ * Boot-time environment validation.
+ *
+ * `ConfigModule` does not validate anything by default, which made several
+ * failure modes silent: a typo'd variable simply became `undefined`, and an
+ * empty CORS_ORIGINS left `origin: false` in main.ts -- disabling every
+ * cross-origin browser request with no warning. Containers make that worse,
+ * because nobody reads the logs until something is already broken.
+ *
+ * Anything invalid here aborts startup with a readable message instead.
+ */
+
+const PLACEHOLDER_SECRET = /change-me-in-production/i;
+
+const booleanish = (defaultValue: 'true' | 'false') =>
+  z.enum(['true', 'false']).default(defaultValue);
+
+const intIn = (min: number, max: number, defaultValue: number) =>
+  z.coerce.number().int().min(min).max(max).default(defaultValue);
+
+const baseSchema = z.object({
+  // ---- App ----
+  APP_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  PORT: intIn(1, 65535, 4000),
+  APP_NAME: z.string().min(1).default('CRM Template'),
+  API_VERSION: z.string().regex(/^\d+$/, 'API_VERSION must be a number').default('1'),
+
+  // ---- Database ----
+  // In Docker this is composed from POSTGRES_* by docker/entrypoint.sh, so the
+  // database name has a single source of truth.
+  DATABASE_URL: z
+    .string()
+    .min(1, 'DATABASE_URL is required')
+    .refine(
+      (value) => value.startsWith('postgresql://') || value.startsWith('postgres://'),
+      'DATABASE_URL must be a postgresql:// connection string (this app is Postgres-only)',
+    ),
+
+  // ---- Auth ----
+  JWT_ACCESS_SECRET: z.string().min(32, 'JWT_ACCESS_SECRET must be at least 32 characters'),
+  JWT_ACCESS_EXPIRES_IN: z.string().min(1).default('15m'),
+  JWT_REFRESH_SECRET: z.string().min(32, 'JWT_REFRESH_SECRET must be at least 32 characters'),
+  JWT_REFRESH_EXPIRES_IN: z.string().min(1).default('7d'),
+  COOKIE_SECURE: booleanish('false'),
+
+  // ---- CORS ----
+  // Must be non-empty: main.ts turns an empty list into `origin: false`.
+  CORS_ORIGINS: z
+    .string()
+    .min(1, 'CORS_ORIGINS must list at least one browser origin, e.g. http://localhost:3000')
+    .refine(
+      (value) => value.split(',').some((origin) => origin.trim().length > 0),
+      'CORS_ORIGINS must list at least one non-empty origin',
+    ),
+
+  // ---- Rate limiting ----
+  THROTTLE_TTL_MS: intIn(1000, 3_600_000, 60_000),
+  THROTTLE_LIMIT: intIn(1, 100_000, 100),
+
+  // ---- Storage ----
+  STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),
+  LOCAL_STORAGE_DIR: z.string().min(1).default('public/uploads'),
+  S3_BUCKET: z.string().optional(),
+  S3_REGION: z.string().optional(),
+  S3_ACCESS_KEY_ID: z.string().optional(),
+  S3_SECRET_ACCESS_KEY: z.string().optional(),
+  S3_ENDPOINT: z.string().optional(),
+
+  // ---- Swagger ----
+  SWAGGER_ENABLED: booleanish('true'),
+  SWAGGER_PATH: z.string().min(1).default('docs'),
+});
+
+const envSchema = baseSchema
+  // S3 credentials are only required once the s3 driver is selected. This
+  // mirrors StorageService's getOrThrow checks, but fails at boot rather than
+  // on the first upload.
+  .superRefine((env, ctx) => {
+    if (env.STORAGE_DRIVER !== 's3') return;
+    for (const key of ['S3_BUCKET', 'S3_REGION', 'S3_ACCESS_KEY_ID', 'S3_SECRET_ACCESS_KEY'] as const) {
+      if (!env[key]) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message: `${key} is required when STORAGE_DRIVER=s3`,
+        });
+      }
+    }
+  })
+  // Production-only hardening. Keyed off APP_ENV so host-native development
+  // keeps booting with the committed example values.
+  .superRefine((env, ctx) => {
+    if (env.APP_ENV !== 'production') return;
+
+    for (const key of ['JWT_ACCESS_SECRET', 'JWT_REFRESH_SECRET'] as const) {
+      if (PLACEHOLDER_SECRET.test(env[key])) {
+        ctx.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: [key],
+          message: `${key} still holds the example placeholder; generate one with \`openssl rand -hex 32\``,
+        });
+      }
+    }
+
+    if (env.JWT_ACCESS_SECRET === env.JWT_REFRESH_SECRET) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['JWT_REFRESH_SECRET'],
+        message: 'JWT_REFRESH_SECRET must differ from JWT_ACCESS_SECRET',
+      });
+    }
+
+    if (env.COOKIE_SECURE !== 'true') {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ['COOKIE_SECURE'],
+        message: 'COOKIE_SECURE must be true in production (auth cookies are sameSite=strict over HTTPS)',
+      });
+    }
+  });
+
+export type ValidatedEnv = z.infer<typeof baseSchema>;
+
+/** Passed to `ConfigModule.forRoot({ validate })`. */
+export function validateEnv(raw: Record<string, unknown>): Record<string, unknown> {
+  const result = envSchema.safeParse(raw);
+
+  if (!result.success) {
+    const details = result.error.issues
+      .map((issue) => `  - ${issue.path.join('.') || '(root)'}: ${issue.message}`)
+      .join('\n');
+    throw new Error(`Invalid environment configuration:\n${details}`);
+  }
+
+  // Keep any extra variables (PATH, NODE_ENV, POSTGRES_*, ...) alongside the
+  // parsed+defaulted ones so ConfigService still sees the full environment.
+  return { ...raw, ...result.data };
+}

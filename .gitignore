@@ -1,0 +1,23 @@
+# OS / editor junk
+.DS_Store
+Thumbs.db
+*.swp
+
+# Claude Code local machine settings (not shared)
+.claude/settings.local.json
+
+# graphify: generated/derived knowledge graph, local cache, and machine-
+# specific interpreter/root paths. Regenerate with `/graphify .` — don't
+# commit (large, goes stale on every code change, and cost.json/manifest.json
+# track purely local usage).
+graphify-out/
+
+# Per-app env files (hold real secrets). Templates are committed as
+# backend/.env.example and console/.env.example.
+backend/.env
+console/.env
+console/.env.local
+
+# Host dev-server logs
+backend/.dev-server*.log
+console/.dev-server*.log

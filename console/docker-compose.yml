@@ -1,0 +1,88 @@
+# ---------------------------------------------------------------------------
+# System console - Docker stack.
+#
+#   console  the Next.js standalone server, the only service here
+#
+# The backend is NOT in this file; the repository-root docker-compose.yml
+# includes both. The browser talks to the API directly on its own port, so
+# this stack needs no reverse proxy - which is also why the backend's
+# CORS_ORIGINS must name this console's browser-facing origin.
+#
+# Configuration is read at RUN time, not build time. `next build` inlines
+# every NEXT_PUBLIC_* read into the client bundle, which would pin a built
+# image to one API URL; instead the Next server publishes the real values at
+# /runtime-config.js and src/lib/runtime-config.ts reads them in the browser.
+# So changing APP_API_URL is a restart, not a --build.
+#
+# Usually started by the root docker-compose.yml. On its own, after the
+# backend stacks (from console/):
+#   docker compose up -d --build
+#   docker compose logs -f console
+#   docker compose down
+# ---------------------------------------------------------------------------
+
+name: ${COMPOSE_PROJECT_NAME:-crm-console}
+
+x-logging: &logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-5}
+
+services:
+  console:
+    container_name: crm-console
+    build:
+      context: .
+      target: prod
+    image: ${IMAGE_REGISTRY:-}crm-console:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    init: true
+    # Console-only configuration, kept separate from the backend's .env so
+    # each app owns its own. Read by the Next SERVER and published to the
+    # browser by src/app/runtime-config.js/route.ts.
+    env_file:
+      - ./.env
+    environment:
+      NODE_ENV: production
+    ports:
+      # CONSOLE_HTTP_BIND=127.0.0.1 when a reverse proxy fronts it in
+      # production - Docker's published ports bypass a host firewall such as UFW.
+      - '${CONSOLE_HTTP_BIND:-0.0.0.0}:${CONSOLE_HTTP_PORT:-3000}:3000'
+    # Next writes nothing at runtime in standalone mode, so the root
+    # filesystem is read-only; only /tmp needs to be writable.
+    read_only: true
+    tmpfs:
+      - /tmp
+    stop_grace_period: 30s
+    healthcheck:
+      # /system/login rather than / (which redirects), and it needs no
+      # backend. Node 22 has global fetch, so nothing extra is installed.
+      test:
+        - CMD
+        - node
+        - -e
+        - 'fetch(`http://127.0.0.1:${process.env.PORT||3000}/system/login`).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))'
+      interval: 15s
+      timeout: 5s
+      start_period: 25s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: '${CONSOLE_CPUS:-1}'
+          memory: ${CONSOLE_MEMORY:-512m}
+    logging: *logging
+    networks:
+      # Shared with the API stack. Not strictly needed today (the browser
+      # reaches the API directly), but it is what a future same-origin proxy
+      # would use, and it keeps the console off the default bridge.
+      - app
+
+networks:
+  app:
+    name: crm-app

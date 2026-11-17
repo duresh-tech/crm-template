@@ -1,0 +1,602 @@
+// PostgreSQL schema. Conventions:
+//   - Primary keys are CHAR(36) UUIDv7 strings generated in app code
+//     (src/common/utils/id.util.ts), not database defaults. CHAR is
+//     blank-padded in Postgres, which is harmless here because every value is
+//     exactly 36 characters.
+//   - Timestamps are UNIX epoch seconds in BIGINT columns, serialized via the
+//     BigInt.prototype.toJSON patch in src/main.ts.
+//   - Soft deletes use a `status` enum plus `deletedAt`, never row removal.
+// Schema changes go through `prisma migrate dev`; containers apply them with
+// `prisma migrate deploy` (see backend/docker/entrypoint.sh). Postgres enum
+// changes require a migration, so avoid `prisma db push` here.
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum PermissionStatus {
+  ACTIVE
+  INACTIVE
+  DELETED
+}
+
+enum RoleStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model Permission {
+  id            String           @id @db.Char(36) // UUIDv7, generated in app code
+  systemCode    String           @unique @db.VarChar(30)
+  displayName   String           @db.VarChar(100) // Ex. Delete Roles
+  moduleName    String           @db.VarChar(50) // Ex. roles
+  permissionKey String           @unique @db.VarChar(100) // Ex. roles:delete
+  description   String?          @db.VarChar(50)
+  isSystem      Boolean          @default(false) // System permission, cannot be deleted
+  status        PermissionStatus @default(ACTIVE)
+  createdAt     BigInt // UNIX timestamp (seconds)
+  updatedAt     BigInt // UNIX timestamp (seconds)
+  deletedAt     BigInt? // UNIX timestamp (seconds)
+
+  rolePermissions RolePermission[]
+
+  @@index([moduleName])
+  @@index([status])
+  @@map("permissions")
+}
+
+model Role {
+  id               String     @id @db.Char(36) // UUIDv7
+  systemCode       String     @unique @db.VarChar(30)
+  roleKey          String     @unique @db.VarChar(100) // Ex. TENANT_SUPER_ADMIN
+  displayName      String     @db.VarChar(100)
+  isSystem         Boolean    @default(false) // System role, cannot be deleted
+  visibleToTenants Boolean    @default(false)
+  status           RoleStatus @default(ACTIVE)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  rolePermissions RolePermission[]
+  systemUsers     SystemUser[]
+  tenantUsers     TenantUser[]
+
+  @@index([status])
+  @@map("roles")
+}
+
+model RolePermission {
+  roleId       String @db.Char(36)
+  permissionId String @db.Char(36)
+  createdAt    BigInt
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model SystemUser {
+  id           String     @id @db.Char(36) // UUIDv7
+  systemCode   String     @unique @db.VarChar(30)
+  fName        String     @db.VarChar(100)
+  username     String     @unique @db.VarChar(50)
+  email        String     @unique @db.VarChar(191)
+  passwordHash String     @db.VarChar(255) // Argon2id
+  roleId       String     @db.Char(36)
+  status       UserStatus @default(ACTIVE)
+  createdAt    BigInt
+  updatedAt    BigInt
+  deletedAt    BigInt?
+
+  role          Role           @relation(fields: [roleId], references: [id])
+  refreshTokens RefreshToken[]
+
+  @@index([status])
+  @@index([roleId])
+  @@map("system_users")
+}
+
+model TenantUser {
+  id           String     @id @db.Char(36) // UUIDv7
+  systemCode   String     @unique @db.VarChar(30)
+  fName        String     @db.VarChar(100)
+  username     String     @unique @db.VarChar(50)
+  email        String     @unique @db.VarChar(191)
+  phone        String?    @db.VarChar(20)
+  avatarPath   String?    @db.VarChar(255)
+  passwordHash String     @db.VarChar(255) // Argon2id
+  roleId       String     @db.Char(36) // Must reference a role with visibleToTenants=true
+  status       UserStatus @default(ACTIVE)
+  createdAt    BigInt
+  updatedAt    BigInt
+  deletedAt    BigInt?
+
+  role             Role                   @relation(fields: [roleId], references: [id])
+  mappedBusinesses TenantMappedBusiness[]
+  refreshTokens    TenantRefreshToken[]
+
+  @@index([status])
+  @@index([roleId])
+  @@map("tenant_users")
+}
+
+enum TenantBusinessStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model TenantBusiness {
+  id               String               @id @db.Char(36) // UUIDv7
+  systemCode       String               @unique @db.VarChar(30)
+  name             String               @db.VarChar(150)
+  tagLine          String?              @db.VarChar(200)
+  email            String               @db.VarChar(150)
+  phone            String               @db.VarChar(20)
+  country          String               @db.VarChar(100)
+  countryCode      String               @db.VarChar(10)
+  state            String               @db.VarChar(100)
+  city             String               @db.VarChar(100)
+  pincode          String               @db.VarChar(20)
+  addressLine1     String               @db.VarChar(255)
+  addressLine2     String?              @db.VarChar(255)
+  logoPath         String?              @db.VarChar(255)
+  taxNumber        String?              @db.VarChar(50)
+  isParentBusiness Boolean              @default(false)
+  status           TenantBusinessStatus @default(ACTIVE)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  mappedTenantUsers TenantMappedBusiness[]
+  taxTypes          TenantTaxType[]
+  paymentModes      TenantPaymentMode[]
+  inExCategories    TenantInExCategory[]
+  branches          TenantBusinessBranch[]
+  networkProviders  TenantNetworkProvider[]
+  mailConfigs       TenantMailConfig[]
+  places            TenantPlace[]
+  streets           TenantStreet[]
+  customers         TenantCustomer[]
+
+  @@index([status])
+  @@index([country])
+  @@index([isParentBusiness])
+  @@map("tenant_business")
+}
+
+enum TaxCalculationType {
+  PERCENTAGE
+  FIXED
+}
+
+enum TenantTaxTypeStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model TenantTaxType {
+  id               String              @id @db.Char(36) // UUIDv7
+  systemCode       String              @unique @db.VarChar(30)
+  tenantBusinessId String              @db.Char(36)
+  taxName          String              @db.VarChar(100)
+  calculationType  TaxCalculationType
+  value            Float
+  description      String?             @db.VarChar(255)
+  status           TenantTaxTypeStatus @default(ACTIVE)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  tenantBusiness TenantBusiness @relation(fields: [tenantBusinessId], references: [id])
+
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@map("tenant_tax_types")
+}
+
+enum TenantPaymentModeStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model TenantPaymentMode {
+  id               String                  @id @db.Char(36) // UUIDv7
+  systemCode       String                  @unique @db.VarChar(30)
+  tenantBusinessId String                  @db.Char(36)
+  paymentName      String                  @db.VarChar(100)
+  description      String?                 @db.VarChar(255)
+  isSystem         Boolean                 @default(false)
+  status           TenantPaymentModeStatus @default(ACTIVE)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  tenantBusiness TenantBusiness @relation(fields: [tenantBusinessId], references: [id])
+
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@map("tenant_payment_modes")
+}
+
+enum TenantInExCategoryType {
+  INCOME
+  EXPENSE
+}
+
+enum TenantInExCategoryStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model TenantInExCategory {
+  id               String                   @id @db.Char(36) // UUIDv7
+  systemCode       String                   @unique @db.VarChar(30)
+  tenantBusinessId String                   @db.Char(36)
+  type             TenantInExCategoryType
+  name             String                   @db.VarChar(100)
+  inExCode         String                   @db.VarChar(100) // Uppercase, underscore-separated code derived from name (frontend-generated)
+  isSystem         Boolean                  @default(false)
+  description      String?                  @db.VarChar(255)
+  status           TenantInExCategoryStatus @default(ACTIVE)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  tenantBusiness TenantBusiness @relation(fields: [tenantBusinessId], references: [id])
+
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@map("tenant_in_ex_categories")
+}
+
+enum TenantBusinessBranchStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model TenantBusinessBranch {
+  id               String                     @id @db.Char(36) // UUIDv7
+  systemCode       String                     @unique @db.VarChar(30)
+  tenantBusinessId String                     @db.Char(36)
+  branchName       String                     @db.VarChar(150)
+  email            String                     @db.VarChar(150)
+  phone            String                     @db.VarChar(20)
+  addressLine1     String                     @db.VarChar(255)
+  addressLine2     String?                    @db.VarChar(255)
+  description      String?                    @db.VarChar(255)
+  status           TenantBusinessBranchStatus @default(ACTIVE)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  tenantBusiness TenantBusiness @relation(fields: [tenantBusinessId], references: [id])
+
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@map("tenant_business_branches")
+}
+
+enum TenantNetworkProviderType {
+  CABLE_TV
+  ISP
+  IPTV
+  OTHERS
+}
+
+enum TenantNetworkProviderStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model TenantNetworkProvider {
+  id               String                      @id @db.Char(36) // UUIDv7
+  systemCode       String                      @unique @db.VarChar(30)
+  tenantBusinessId String                      @db.Char(36)
+  type             TenantNetworkProviderType
+  name             String                      @db.VarChar(150)
+  email            String?                     @db.VarChar(150)
+  phone            String?                     @db.VarChar(20)
+  addressLine1     String?                     @db.VarChar(255)
+  addressLine2     String?                     @db.VarChar(255)
+  description      String?                     @db.VarChar(255)
+  status           TenantNetworkProviderStatus @default(ACTIVE)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  tenantBusiness TenantBusiness @relation(fields: [tenantBusinessId], references: [id])
+
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@map("tenant_network_providers")
+}
+
+enum TenantMailDriver {
+  SMTP
+}
+
+enum TenantMailEncryption {
+  NONE
+  SSL
+  TLS
+  SMTP
+  SMTPS
+}
+
+model TenantMailConfig {
+  id               String               @id @db.Char(36) // UUIDv7
+  systemCode       String               @unique @db.VarChar(30)
+  tenantBusinessId String               @db.Char(36)
+  mailDriver       TenantMailDriver     @default(SMTP)
+  mailHost         String?              @db.VarChar(255)
+  mailPort         Int?
+  mailUsername     String?              @db.VarChar(150)
+  mailPassword     String?              @db.VarChar(255)
+  mailEncryption   TenantMailEncryption @default(NONE)
+  fromMailAddress  String?              @db.VarChar(150)
+  fromMailName     String?              @db.VarChar(150)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  tenantBusiness TenantBusiness @relation(fields: [tenantBusinessId], references: [id])
+
+  @@index([tenantBusinessId])
+  @@map("tenant_mail_config")
+}
+
+enum TenantMappedBusinessStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model TenantMappedBusiness {
+  id               String                     @id @db.Char(36) // UUIDv7
+  systemCode       String                     @unique @db.VarChar(30)
+  tenantUserId     String                     @db.Char(36)
+  tenantBusinessId String                     @db.Char(36)
+  status           TenantMappedBusinessStatus @default(ACTIVE)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  tenantUser     TenantUser     @relation(fields: [tenantUserId], references: [id])
+  tenantBusiness TenantBusiness @relation(fields: [tenantBusinessId], references: [id])
+
+  @@unique([tenantUserId]) // one business per tenant user
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@map("tenant_mapped_business")
+}
+
+model RefreshToken {
+  id         String  @id @db.Char(36) // UUIDv7
+  userId     String  @db.Char(36)
+  tokenHash  String  @db.VarChar(128) // SHA-256 hex of the refresh JWT
+  deviceType String? @db.VarChar(30) // website | androidApp | iosApp | desktopApp
+  expiresAt  BigInt
+  revokedAt  BigInt?
+  createdAt  BigInt
+
+  user SystemUser @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([tokenHash])
+  @@map("refresh_tokens")
+}
+
+model TenantRefreshToken {
+  id           String  @id @db.Char(36) // UUIDv7
+  tenantUserId String  @db.Char(36)
+  tokenHash    String  @db.VarChar(128) // SHA-256 hex of the refresh JWT
+  deviceType   String? @db.VarChar(30) // website | androidApp | iosApp | desktopApp
+  expiresAt    BigInt
+  revokedAt    BigInt?
+  createdAt    BigInt
+
+  tenantUser TenantUser @relation(fields: [tenantUserId], references: [id], onDelete: Cascade)
+
+  @@index([tenantUserId])
+  @@index([tokenHash])
+  @@map("tenant_refresh_tokens")
+}
+
+enum AppSettingDataType {
+  STRING
+  TEXT
+  INTEGER
+  DECIMAL
+  BOOLEAN
+  JSON
+  DATE
+  DATETIME
+  TIME
+  FILE
+}
+
+enum AppSettingStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model AppSetting {
+  id          String             @id @db.Char(36) // UUIDv7
+  key         String             @unique @db.VarChar(150)
+  dataType    AppSettingDataType
+  value       String             @db.Text
+  description String?            @db.VarChar(255)
+  status      AppSettingStatus   @default(ACTIVE)
+  createdAt   BigInt
+  updatedAt   BigInt
+  deletedAt   BigInt?
+
+  @@index([status])
+  @@map("app_settings")
+}
+
+enum TenantPlaceStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model TenantPlace {
+  id               String            @id @db.Char(36) // UUIDv7
+  systemCode       String            @unique @db.VarChar(30)
+  tenantBusinessId String            @db.Char(36)
+  placeName        String            @db.VarChar(100)
+  remark           String?           @db.VarChar(255)
+  latitude         Decimal?          @db.Decimal(10, 8)
+  longitude        Decimal?          @db.Decimal(11, 8)
+  radiusMeters     Int               @default(100)
+  status           TenantPlaceStatus @default(ACTIVE)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  tenantBusiness TenantBusiness   @relation(fields: [tenantBusinessId], references: [id])
+  streets        TenantStreet[]
+  customers      TenantCustomer[]
+
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@map("tenant_places")
+}
+
+enum TenantStreetStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model TenantStreet {
+  id               String             @id @db.Char(36) // UUIDv7
+  systemCode       String             @unique @db.VarChar(30)
+  tenantBusinessId String             @db.Char(36)
+  tenantPlaceId    String             @db.Char(36)
+  streetCode       String             @db.Char(3) // 3 uppercase letters (A-Z), unique per business
+  streetName       String             @db.VarChar(100)
+  latitude         Decimal?           @db.Decimal(10, 8)
+  longitude        Decimal?           @db.Decimal(11, 8)
+  remark           String?            @db.VarChar(255)
+  status           TenantStreetStatus @default(ACTIVE)
+  createdAt        BigInt
+  updatedAt        BigInt
+  deletedAt        BigInt?
+
+  tenantBusiness TenantBusiness   @relation(fields: [tenantBusinessId], references: [id])
+  tenantPlace    TenantPlace      @relation(fields: [tenantPlaceId], references: [id])
+  customers      TenantCustomer[]
+
+  @@unique([tenantBusinessId, streetCode])
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@index([tenantPlaceId])
+  @@map("tenant_streets")
+}
+
+enum TenantCustomerGender {
+  MALE
+  FEMALE
+  TRANSGENDER
+  NOT_TO_SAY
+  NONE
+}
+
+enum TenantCustomerType {
+  INDIVIDUAL
+  BUSINESS
+}
+
+enum TenantCustomerStatus {
+  ACTIVE
+  INACTIVE
+  BLOCKED
+  DELETED
+}
+
+model TenantCustomer {
+  id                String               @id @db.Char(36) // UUIDv7
+  systemCode        String               @unique @db.VarChar(30)
+  tenantBusinessId  String               @db.Char(36)
+  customerCode      String               @db.VarChar(30)
+  fName             String               @db.VarChar(100)
+  lName             String?              @db.VarChar(100)
+  fatherName        String?              @db.VarChar(150)
+  gender            TenantCustomerGender @default(NONE)
+  dateOfBirth       DateTime?            @db.Date
+  primaryMobile     String               @db.VarChar(20)
+  secondaryMobile   String?              @db.VarChar(20)
+  email             String?              @db.VarChar(255)
+  customerType      TenantCustomerType   @default(INDIVIDUAL)
+  tenantPlaceId     String?              @db.Char(36)
+  tenantStreetId    String?              @db.Char(36)
+  addressLine1      String               @db.VarChar(255)
+  addressLine2      String?              @db.VarChar(255)
+  city              String?              @db.VarChar(100)
+  state             String?              @db.VarChar(100)
+  country           String?              @db.VarChar(100)
+  pincode           String?              @db.VarChar(15)
+  latitude          Decimal?             @db.Decimal(10, 8)
+  longitude         Decimal?             @db.Decimal(11, 8)
+  customerPicture   String?              @db.VarChar(500)
+  idProofType       String?              @db.VarChar(50)
+  idProofNumber     String?              @db.VarChar(100)
+  idProofFile       String?              @db.VarChar(500)
+  taxType           String?              @db.VarChar(50)
+  taxNumber         String?              @db.VarChar(100)
+  notifyViaSMS      Boolean              @default(true)
+  notifyViaWhatsApp Boolean              @default(true)
+  notifyViaRCS      Boolean              @default(false)
+  allowPortalAccess Boolean              @default(true)
+  remark            String?              @db.Text
+  status            TenantCustomerStatus @default(ACTIVE)
+  createdAt         BigInt
+  updatedAt         BigInt
+  deletedAt         BigInt?
+
+  tenantBusiness TenantBusiness @relation(fields: [tenantBusinessId], references: [id])
+  tenantPlace    TenantPlace?   @relation(fields: [tenantPlaceId], references: [id])
+  tenantStreet   TenantStreet?  @relation(fields: [tenantStreetId], references: [id])
+
+  @@unique([tenantBusinessId, customerCode])
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@index([tenantPlaceId])
+  @@index([tenantStreetId])
+  @@map("tenant_customers")
+}

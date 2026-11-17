@@ -1,0 +1,14 @@
+{
+  "name": "crm-template-docs",
+  "private": true,
+  "description": "CRM Template documentation (VitePress). Its own package so the docs tooling never reaches the backend's or console's dependencies or Docker images.",
+  "type": "module",
+  "scripts": {
+    "docs:dev": "vitepress dev",
+    "docs:build": "vitepress build",
+    "docs:preview": "vitepress preview"
+  },
+  "devDependencies": {
+    "vitepress": "^1.6.3"
+  }
+}

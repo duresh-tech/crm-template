@@ -1,0 +1,46 @@
+# ---------------------------------------------------------------------------
+# The whole system, one command - locally and in production.
+#
+#   docker compose up -d --build
+#
+# then open http://localhost:3000. On a new install the console redirects to
+# /setup, a first-run wizard that creates the SYSTEM_SUPER_ADMIN role with all
+# 102 permissions, the first administrator account and the branding. There are
+# no default credentials.
+#
+# What runs (each stack keeps its own file, and can still run on its own):
+#
+#   backend/docker/data       postgres                     127.0.0.1:5433
+#   backend/docker/services   api (+ migrate, on demand)   :4000
+#   console                   console (Next.js)            :3000
+#
+# Containers: crm-postgres, crm-api, crm-console.
+#
+# Configuration is per app, each with a committed .example template:
+#   backend/.env   the API, and the database it creates (POSTGRES_*)
+#   console/.env   the console's runtime config
+# The stacks read backend/.env for their ${...}; see docs/guide/configuration.
+#
+# The browser reaches the console on :3000 and the API on :4000 directly, so
+# backend/.env's CORS_ORIGINS must name the console's browser-facing origin,
+# and console/.env's APP_API_URL must be an address the BROWSER can reach -
+# never http://api:4000, which only resolves between containers.
+#
+# Everyday:
+#   docker compose up -d --build                  start or rebuild everything
+#   docker compose up -d postgres                 only the database, for npm run dev
+#   docker compose logs -f api console
+#   docker compose --profile setup run --rm migrate    apply migrations explicitly
+#   docker compose down                           stop; every volume survives
+#
+# `down -v` here deletes EVERYTHING, the database included - unlike `down -v`
+# on the services or console stack alone.
+# ---------------------------------------------------------------------------
+
+name: crm-template
+
+include:
+  - path: backend/docker/data/compose.yml
+  - path: backend/docker/services/compose.yml
+  - path: console/docker-compose.yml
+    env_file: backend/.env

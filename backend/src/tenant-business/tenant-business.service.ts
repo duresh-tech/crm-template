@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
+import { TenantBusinessSettingsService } from '../tenant-business-settings/tenant-business-settings.service';
 import { newId, newSystemCode, now } from '../common/utils/id.util';
 import { listResponse, paginate } from '../common/dto/query.dto';
 import {
@@ -17,6 +18,7 @@ export class TenantBusinessService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly settings: TenantBusinessSettingsService,
   ) {}
 
   async findAll(query: TenantBusinessListQueryDto) {
@@ -54,16 +56,27 @@ export class TenantBusinessService {
     return business;
   }
 
-  async create(dto: CreateTenantBusinessDto) {
+  /**
+   * One transaction, because the business and its settings rows are one thing.
+   *
+   * A business with no settings rows renders an empty settings screen and
+   * breaks any code that reads a setting by key - and nothing on the screen
+   * would say why. Rolling the business back is the honest failure.
+   */
+  async create(dto: CreateTenantBusinessDto, actorId?: string) {
     const timestamp = now();
-    return this.prisma.tenantBusiness.create({
-      data: {
-        id: newId(),
-        systemCode: newSystemCode('TNB'),
-        ...dto,
-        createdAt: timestamp,
-        updatedAt: timestamp,
-      },
+    return this.prisma.$transaction(async (tx) => {
+      const business = await tx.tenantBusiness.create({
+        data: {
+          id: newId(),
+          systemCode: newSystemCode('TNB'),
+          ...dto,
+          createdAt: timestamp,
+          updatedAt: timestamp,
+        },
+      });
+      await this.settings.copyDefaultsForBusiness(tx, business.id, actorId);
+      return business;
     });
   }
 

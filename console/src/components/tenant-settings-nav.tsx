@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
-import { ArrowLeftRight, Building, Building2, CreditCard, KeyRound, Mail, MapPin, Percent, Route, User, Wifi } from "lucide-react";
+import { ArrowLeftRight, Building, Building2, CreditCard, KeyRound, Mail, MapPin, Percent, Route, Settings2, User, Wifi } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import {
@@ -17,6 +17,7 @@ import { useTenantSession } from "@/hooks/use-tenant-session";
 const SETTINGS_NAV_ITEMS = [
   { href: "/tenant/settings/user-account", label: "Account Settings", icon: User, permission: "tenant-account:view" },
   { href: "/tenant/settings/business-information", label: "Business Information", icon: Building2, permission: "tenant-business:view" },
+  { href: "/tenant/settings/business-settings", label: "Business Settings", icon: Settings2, permission: "tenant-business-settings:view" },
   { href: "/tenant/settings/business-branches", label: "Business Branches", icon: Building, permission: "tenant-business-branches:list" },
   { href: "/tenant/settings/network-providers", label: "Network Providers", icon: Wifi, permission: "tenant-network-providers:list" },
   { href: "/tenant/settings/tax-types", label: "Tax Types", icon: Percent, permission: "tenant-tax-types:list" },

@@ -54,6 +54,7 @@ export default defineConfig({
             { text: 'Authentication', link: '/logic/auth' },
             { text: 'RBAC & permissions', link: '/logic/rbac-permissions' },
             { text: 'Tenants & businesses', link: '/logic/tenants-and-businesses' },
+            { text: 'Business settings', link: '/logic/business-settings' },
             { text: 'App settings & branding', link: '/logic/app-settings' },
           ],
         },

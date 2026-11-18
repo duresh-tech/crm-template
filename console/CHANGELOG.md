@@ -7,6 +7,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-11-18
+
+### Added
+
+- **Business settings screens.** `setting-definitions` (the
+  catalogue), `tenant-business-settings` (one business's values, with
+  a per-row save and a per-row tenant lock) and `settings-sync` (the
+  backfill log, with a dry run) in the system console;
+  `tenant/settings/business-settings` in the tenant portal.
+- **`src/components/setting-value-input.tsx`**: one widget per value
+  type, extracted from the copy that was inline in the app settings
+  page and extended from 10 types to 15. That page now uses it, so
+  there is one switch rather than two that drift. `validationRules`
+  reshapes the control - `enum` becomes a select, `multiEnum` a
+  checkbox list rebuilt in declared order so the stored string is
+  stable, `ref` a picker that says so when the saved choice has
+  vanished instead of looking unset and being cleared on the next save.
+- The definition form renders its **Default Value through the same
+  component**, so a default is entered under the type and rules being
+  declared for it.
+- The tenant screen saves everything in one batch behind a **diff
+  confirmation** naming each setting and its from/to. Encrypted values
+  show as dots on *both* sides: that dialog is the one moment the user
+  is looking away from the field, and printing the new secret there
+  would put a live credential on screen.
+- `ConfirmDialog` gained `children` and `confirmVariant`. A
+  consequential save should not be painted as a deletion.
+
+### Changed
+
+- Locked settings pass no uploader to the file input, so a locked file
+  setting has no picker to open rather than one that fails on save.
+- Hidden settings (`isVisible: false`) are left off the tenant screen
+  only. The API returns them and application code still reads them; the
+  system screen shows them, because support needs to see what a
+  business actually holds.
+
+
 ## [1.7.1] - 2026-11-18
 
 ### Changed

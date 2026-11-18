@@ -57,6 +57,17 @@ export const PERMISSION_MODULES: PermissionModule[] = [
   // Curated system-side only: tenants read templates to fill a form, but
   // writing one would let them assemble any scope bundle they liked.
   { module: 'api-key-scope-templates', label: 'API Key Scope Templates', actions: ['create', 'view', 'list', 'update', 'delete'] },
+  // The catalogue of settings every tenant business carries. System-authored
+  // and has no `delete`: a definition is retired with status INACTIVE, which
+  // stops it being copied while leaving every existing value alone.
+  { module: 'setting-definitions', label: 'Setting Definitions', actions: ['create', 'view', 'list', 'update'] },
+  // A business's own values. `list` is the cross-tenant system surface;
+  // `view` is what a tenant holds for its own.
+  { module: 'tenant-business-settings', label: 'Tenant Business Settings', actions: ['list', 'view', 'update'] },
+  // Backfilling businesses that predate a definition. `logs` is split from
+  // `run` so read access to what happened does not imply the ability to
+  // write across every tenant.
+  { module: 'settings-sync', label: 'Settings Sync', actions: ['run', 'logs'] },
 ];
 
 export interface PermissionDefinition {
@@ -135,6 +146,11 @@ export const TENANT_ROLE_PERMISSION_KEYS: string[] = [
   'api-keys:update',
   'api-keys:revoke',
   'api-keys:rotate',
+  // A business reads and edits its own setting VALUES. The catalogue those
+  // values come from, and the sync that backfills them, stay system-side:
+  // `setting-definitions:*` and `settings-sync:*` are deliberately absent.
+  'tenant-business-settings:view',
+  'tenant-business-settings:update',
 ];
 
 /**

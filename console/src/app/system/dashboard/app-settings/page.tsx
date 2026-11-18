@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { ArrowDownAZ, ArrowUpAZ, LoaderCircle, Pencil, Plus, RotateCcw, Trash2, Upload } from "lucide-react";
+import { ArrowDownAZ, ArrowUpAZ, LoaderCircle, Pencil, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +29,8 @@ import { ResourceTable, StatusBadgeText, type Column } from "@/components/resour
 import { RowActionsMenu } from "@/components/row-actions-menu";
 import { useResourceList } from "@/hooks/use-resource-list";
 import { useSession } from "@/hooks/use-session";
-import { api, ApiError, uploadAppSettingFile, uploadUrl } from "@/lib/api";
+import { SettingValueInput } from "@/components/setting-value-input";
+import { api, ApiError, uploadAppSettingFile } from "@/lib/api";
 
 type DataType = "STRING" | "TEXT" | "INTEGER" | "DECIMAL" | "BOOLEAN" | "JSON" | "DATE" | "DATETIME" | "TIME" | "FILE";
 type SettingStatus = "ACTIVE" | "INACTIVE" | "BLOCKED" | "DELETED";
@@ -360,7 +361,16 @@ export default function AppSettingsPage() {
 
               <div className="grid gap-2">
                 <Label htmlFor="value">Value</Label>
-                <ValueInput dataType={form.dataType} value={form.value} onChange={(v) => setForm((f) => ({ ...f, value: v }))} />
+                <SettingValueInput
+                  id="value"
+                  required
+                  // TEXT is this store's own type and has no counterpart
+                  // in SettingValueType; both render as a textarea.
+                  valueType={form.dataType === "TEXT" ? "JSON" : form.dataType}
+                  value={form.value}
+                  onChange={(v) => setForm((f) => ({ ...f, value: v }))}
+                  upload={uploadAppSettingFile}
+                />
               </div>
 
               <div className="grid gap-2">
@@ -414,105 +424,5 @@ export default function AppSettingsPage() {
         onConfirm={onDelete}
       />
     </>
-  );
-}
-
-function ValueInput({
-  dataType,
-  value,
-  onChange,
-}: {
-  dataType: DataType;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  switch (dataType) {
-    case "TEXT":
-    case "JSON":
-      return (
-        <Textarea
-          id="value"
-          required
-          className="font-mono text-xs"
-          rows={6}
-          value={value}
-          onChange={(e) => onChange(e.target.value)}
-        />
-      );
-    case "INTEGER":
-      return (
-        <Input id="value" required type="number" step={1} value={value} onChange={(e) => onChange(e.target.value)} />
-      );
-    case "DECIMAL":
-      return (
-        <Input id="value" required type="number" step="any" value={value} onChange={(e) => onChange(e.target.value)} />
-      );
-    case "BOOLEAN":
-      return (
-        <Select value={value || undefined} onValueChange={onChange}>
-          <SelectTrigger id="value">
-            <SelectValue placeholder="Select a value" />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="true">True</SelectItem>
-            <SelectItem value="false">False</SelectItem>
-          </SelectContent>
-        </Select>
-      );
-    case "DATE":
-      return <Input id="value" required type="date" value={value} onChange={(e) => onChange(e.target.value)} />;
-    case "DATETIME":
-      return (
-        <Input id="value" required type="datetime-local" value={value} onChange={(e) => onChange(e.target.value)} />
-      );
-    case "TIME":
-      return <Input id="value" required type="time" value={value} onChange={(e) => onChange(e.target.value)} />;
-    case "FILE":
-      return <FileValueInput value={value} onChange={onChange} />;
-    case "STRING":
-    default:
-      return <Input id="value" required value={value} onChange={(e) => onChange(e.target.value)} />;
-  }
-}
-
-function FileValueInput({ value, onChange }: { value: string; onChange: (value: string) => void }) {
-  const [uploading, setUploading] = React.useState(false);
-  const fileInputRef = React.useRef<HTMLInputElement>(null);
-
-  async function onFileSelected(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
-    setUploading(true);
-    try {
-      const { path } = await uploadAppSettingFile(file);
-      onChange(path);
-      toast.success("File uploaded");
-    } catch (error) {
-      toast.error(error instanceof ApiError ? error.message : "Upload failed");
-    } finally {
-      setUploading(false);
-    }
-  }
-
-  return (
-    <div className="flex items-center gap-3">
-      <input ref={fileInputRef} type="file" className="hidden" onChange={onFileSelected} />
-      <Button type="button" variant="outline" size="sm" disabled={uploading} onClick={() => fileInputRef.current?.click()}>
-        {uploading ? <LoaderCircle className="size-4 animate-spin" /> : <Upload className="size-4" />}
-        {value ? "Replace file" : "Upload file"}
-      </Button>
-      {value && (
-        <a
-          href={uploadUrl(value)}
-          target="_blank"
-          rel="noreferrer"
-          className="truncate text-xs text-muted-foreground underline"
-          title={value}
-        >
-          {value}
-        </a>
-      )}
-    </div>
   );
 }

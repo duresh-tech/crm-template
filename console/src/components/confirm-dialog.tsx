@@ -21,6 +21,13 @@ interface ConfirmDialogProps {
   confirmLabel?: string;
   loading?: boolean;
   onConfirm: () => void;
+  /**
+   * Destructive by default, because that is what most callers confirm.
+   * A save that is merely consequential should not be painted as a deletion.
+   */
+  confirmVariant?: "destructive" | "default";
+  /** Detail between the description and the buttons, e.g. a diff of what will change. */
+  children?: React.ReactNode;
 }
 
 export function ConfirmDialog({
@@ -31,6 +38,8 @@ export function ConfirmDialog({
   confirmLabel = "Delete",
   loading = false,
   onConfirm,
+  confirmVariant = "destructive",
+  children,
 }: ConfirmDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -39,11 +48,12 @@ export function ConfirmDialog({
           <DialogTitle>{title}</DialogTitle>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
+        {children && <div className="grid gap-2">{children}</div>}
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={loading}>
             Cancel
           </Button>
-          <Button variant="destructive" onClick={onConfirm} disabled={loading}>
+          <Button variant={confirmVariant} onClick={onConfirm} disabled={loading}>
             {loading && <LoaderCircle className="size-4 animate-spin" />}
             {confirmLabel}
           </Button>

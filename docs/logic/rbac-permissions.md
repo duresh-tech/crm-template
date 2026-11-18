@@ -29,7 +29,7 @@ Neither `PermissionsGuard` nor `TenantPermissionsGuard` contains anything like
 
 This is the single most important thing to know about the system:
 
-- `SYSTEM_SUPER_ADMIN` works **only** because it physically holds all 118
+- `SYSTEM_SUPER_ADMIN` works **only** because it physically holds all 127
   `role_permissions` rows.
 - A role with 106 of them is short exactly one permission, and the UI will
   quietly hide the corresponding action.
@@ -44,7 +44,7 @@ be maintained.
 ## The catalogue
 
 `backend/src/common/constants/permissions.ts` is the single source of truth:
-23 modules, **118** keys of the form `${moduleName}:${action}`.
+26 modules, **127** keys of the form `${moduleName}:${action}`.
 
 ```ts
 { module: 'tenant-customers', label: 'Tenant Customers',
@@ -57,8 +57,8 @@ thing that could create permissions. The setup wizard needs the same list, so
 it moved here and both import it — otherwise the two bootstrap paths would
 drift and a wizard-created instance would silently differ from a seeded one.
 
-The keys must match the strings in the controllers' decorators. 112 of the
-118 appear in a decorator; the rest are read off the caller inside a handler
+The keys must match the strings in the controllers' decorators. 121 of the
+127 appear in a decorator; the rest are read off the caller inside a handler
 (the `delete_system` family) or are reserved.
 
 ### Adding a permission
@@ -85,7 +85,7 @@ Exactly one:
 
 | Role | `isSystem` | `visibleToTenants` | Permissions |
 | --- | --- | --- | --- |
-| `SYSTEM_SUPER_ADMIN` | `true` | `false` | all 118 |
+| `SYSTEM_SUPER_ADMIN` | `true` | `false` | all 127 |
 | `TENANT_ADMIN` *(optional)* | `true` | `true` | 60 tenant-portal keys |
 
 This replaced an earlier trio — `SUPER_ADMIN`, `SYSTEM_USER` and
@@ -105,7 +105,7 @@ unreachable. The wizard offers to create `TENANT_ADMIN` for exactly this
 reason.
 
 ::: danger Never set visibleToTenants on SYSTEM_SUPER_ADMIN
-A tenant user assigned it would sign into the tenant portal holding all 118
+A tenant user assigned it would sign into the tenant portal holding all 127
 system-level permissions. Create a separate tenant-scoped role instead.
 :::
 
@@ -166,9 +166,9 @@ guarded.
 1. Re-check `systemUser.count() === 0`.
 2. Delete permissions for removed modules (and their grants explicitly — a
    legacy of `prisma db push` not reliably re-applying `ON DELETE CASCADE`).
-3. `createMany` all 118 permissions with `skipDuplicates`, then read back the
-   id map. One statement, not 118 round trips.
-4. Create `SYSTEM_SUPER_ADMIN` and `createMany` all 118 grants.
+3. `createMany` all 127 permissions with `skipDuplicates`, then read back the
+   id map. One statement, not 127 round trips.
+4. Create `SYSTEM_SUPER_ADMIN` and `createMany` all 127 grants.
 5. Optionally create `TENANT_ADMIN` with its 60.
 6. Create the administrator, username and email lowercased.
 7. Write `app.name`, `app.logo_path` (only if a logo was uploaded) and

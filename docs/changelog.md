@@ -37,7 +37,7 @@ runtime `/runtime-config.js`, so one image runs in any environment. See
 ### First-run setup wizard
 
 `/setup` replaces the seed script and the open register endpoint. It creates
-the `SYSTEM_SUPER_ADMIN` role with all 118 permissions, the first
+the `SYSTEM_SUPER_ADMIN` role with all 127 permissions, the first
 administrator and the branding, in one transaction, then closes itself
 permanently. There are no default credentials. See
 [Setup wizard](/guide/setup-wizard).

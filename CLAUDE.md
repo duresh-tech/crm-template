@@ -48,7 +48,7 @@ Authorization is data. Neither `PermissionsGuard` nor `TenantPermissionsGuard`
 contains a role-name shortcut, and the JWT strategies re-resolve permissions
 from `role_permissions` on every request.
 
-So `SYSTEM_SUPER_ADMIN` works only because it holds all 118
+So `SYSTEM_SUPER_ADMIN` works only because it holds all 127
 `role_permissions` rows. **Never add a bypass**, and never grant
 `visibleToTenants: true` to that role — a tenant user assigned it would hold
 every system permission in the tenant portal.
@@ -157,6 +157,36 @@ must be added to the sidebar in `docs/.vitepress/config.mts`.
 
 Compose files carry long header comments deliberately: they are what someone
 reads when a stack misbehaves. Keep them in step with the docs.
+
+## Business settings copy down, and stay copied
+
+`TenantBusinessSetting` **duplicates** label, type and rules from its
+`SettingDefinition` on purpose. Do not "fix" it into a join, and do not make a
+sync refresh those columns: a definition may be re-worded or retired, and an
+already-configured business must keep rendering and validating against the
+terms it was set up with. Every read path queries only
+`tenant_business_settings`.
+
+- `POST /system/settings-sync` is **insert-only, matched by `settingKey`**. It
+  never overwrites a value and never touches an existing row.
+- `copyDefaultsForBusiness()` takes the caller's `tx` and runs inside the
+  business-creation transaction. A business with no settings rows renders an
+  empty screen and breaks every read-by-key with nothing to explain why.
+- **A blank value on an encrypted setting means unchanged, not cleared** — on
+  the batch path as well as the single one. Encrypting `''` destroys a working
+  credential. Turning `isEncrypted` on is refused once copies exist, because
+  their plaintext would then be fed to `decryptValue`.
+- The FILE path check lives **inside** `validateSettingValue()`
+  (`src/common/utils/setting-value.util.ts`), not beside its callers. The
+  reference guards its single-row update and not its batch update, which is
+  the path tenants actually save files through. One checker, no second place
+  to forget.
+- Tenant routes resolve the business with a helper that **refuses to guess**
+  when a user is mapped to several. Never `findFirst` a business on a write.
+- `isVisible` is a UI filter only: the API returns hidden settings because
+  application code reads them. `isReadonly` locks the *tenant* portal; a
+  system admin can still write the value, and the per-business flag — not the
+  definition's — is the live lock.
 
 ## Conventions
 

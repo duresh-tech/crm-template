@@ -31,6 +31,9 @@ import { SetupModule } from './setup/setup.module';
 import { SiteModule } from './site/site.module';
 import { ApiKeysModule } from './api-keys/api-keys.module';
 import { ApiKeyScopeTemplatesModule } from './api-key-scope-templates/api-key-scope-templates.module';
+import { SettingDefinitionsModule } from './setting-definitions/setting-definitions.module';
+import { TenantBusinessSettingsModule } from './tenant-business-settings/tenant-business-settings.module';
+import { SettingsSyncModule } from './settings-sync/settings-sync.module';
 import { TenantDashboardModule } from './tenant-dashboard/tenant-dashboard.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { TenantUploadsModule } from './tenant-uploads/tenant-uploads.module';
@@ -81,6 +84,9 @@ import { ApiKeyGuard } from './api-keys/api-key.guard';
     SiteModule,
     ApiKeysModule,
     ApiKeyScopeTemplatesModule,
+    SettingDefinitionsModule,
+    TenantBusinessSettingsModule,
+    SettingsSyncModule,
     TenantDashboardModule,
     UploadsModule,
     TenantUploadsModule,

@@ -112,3 +112,12 @@ since an administrator may be staging a replacement.
 
 `tenant-mail-config:test` sends a test message, kept as its own permission so
 "can configure mail" and "can send mail from here" are separable.
+
+## Settings
+
+The resources above are fixed tables with fixed columns. Anything a system
+administrator needs to declare *without* a migration - a date format, a code
+prefix, a tax default - is a setting instead: one catalogue entry, and one
+editable value per business, copied down when the business is created.
+
+See [Business settings](./business-settings).

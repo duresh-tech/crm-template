@@ -151,7 +151,7 @@ shared across businesses cannot be removed from the tenant portal.
 
 ### Where the catalogue lives
 
-`src/common/constants/permissions.ts` holds all 118 permission keys across 23
+`src/common/constants/permissions.ts` holds all 127 permission keys across 26
 modules, and `src/common/bootstrap/bootstrap.ts` holds the bootstrap itself.
 Both the setup wizard and `prisma/seed.ts` import them, so the two paths
 cannot drift.

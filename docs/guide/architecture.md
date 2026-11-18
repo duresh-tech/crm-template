@@ -23,7 +23,7 @@ the backend is down.
 | --- | --- |
 | `src/main.ts` | Bootstrap: helmet, cookies, CORS, URI versioning, static `/uploads`, Swagger |
 | `src/app.module.ts` | Module registry and the global guard chain |
-| `src/common/constants/permissions.ts` | The permission catalogue — 118 keys, 23 modules |
+| `src/common/constants/permissions.ts` | The permission catalogue — 127 keys, 26 modules |
 | `src/common/bootstrap/bootstrap.ts` | First-run bootstrap, shared by the wizard and the seed |
 | `src/common/guards/` | Throttle, device header, JWT, RBAC |
 | `src/config/env.validation.ts` | Boot-time env schema |
@@ -31,7 +31,7 @@ the backend is down.
 | `src/health/` | `GET /system/health` |
 | `src/auth/` · `src/tenant-auth/` | The two parallel auth audiences |
 | `src/<resource>/` | One module per resource, controller + service + DTOs |
-| `prisma/schema.prisma` | 19 models |
+| `prisma/schema.prisma` | 27 models |
 | `prisma/migrations/` | Committed migration history |
 | `docker/` | Compose stacks and the entrypoint |
 

@@ -3,6 +3,11 @@
 A generic typed key-value store backs app-wide configuration that belongs in
 the database rather than in an env file.
 
+This store is **platform-wide**: one value for the whole installation. For
+configuration each tenant business holds its own value of, see
+[Business settings](./business-settings) - a separate catalogue, a separate
+table and a separate type enum, sharing only the per-type value checks.
+
 ## The model
 
 ```prisma

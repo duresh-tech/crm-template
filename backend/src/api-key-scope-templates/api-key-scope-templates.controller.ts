@@ -65,7 +65,7 @@ export class ApiKeyScopeTemplatesController {
         items: [
           { permissionKey: 'tenant-places:list', moduleName: 'tenant-places', displayName: 'List Tenant Places' },
         ],
-        total: 118,
+        total: 127,
       },
     },
   })

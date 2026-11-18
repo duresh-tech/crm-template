@@ -19,6 +19,7 @@ import { TenantBusinessService } from './tenant-business.service';
 import { CreateTenantBusinessDto, UpdateTenantBusinessDto } from './dto/tenant-business.dto';
 import { TenantBusinessListQueryDto } from './dto/tenant-business-query.dto';
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
+import { CurrentUser } from '../common/decorators/current-user.decorator';
 
 const TENANT_BUSINESS_EXAMPLE = {
   id: '019f357b-d398-73aa-9062-adc0f927a584',
@@ -93,8 +94,8 @@ export class TenantBusinessController {
     description: 'Tenant business created.',
     schema: { example: TENANT_BUSINESS_EXAMPLE },
   })
-  create(@Body() dto: CreateTenantBusinessDto) {
-    return this.tenantBusinessService.create(dto);
+  create(@Body() dto: CreateTenantBusinessDto, @CurrentUser('id') actorId: string) {
+    return this.tenantBusinessService.create(dto, actorId);
   }
 
   @Patch(':id')

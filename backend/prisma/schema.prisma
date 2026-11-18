@@ -177,6 +177,8 @@ model TenantBusiness {
   customers         TenantCustomer[]
   domains           TenantBusinessDomain[]
   apiKeys           ApiKey[]
+  settings          TenantBusinessSetting[]
+  settingSyncLogs   TenantBusinessSettingSyncLog[]
 
   @@index([status])
   @@index([country])
@@ -198,20 +200,20 @@ model TenantBusiness {
 ///     name they do not control and have the edge request a certificate for
 ///     it, so claiming a hostname stays a system-admin action.
 model TenantBusinessDomain {
-  id               String  @id @db.Char(36) // UUIDv7
-  tenantBusinessId String  @db.Char(36)
+  id                    String  @id @db.Char(36) // UUIDv7
+  tenantBusinessId      String  @db.Char(36)
   /// Lowercase, no scheme, port or path - normalized on write AND on lookup
   /// by normalizeHost() in src/site/site.service.ts. Plain VarChar rather
   /// than citext: that would need the Postgres extension plus Prisma's
   /// postgresqlExtensions preview flag, for no behavioural gain once every
   /// read lowercases first.
-  hostname         String  @unique @db.VarChar(253)
+  hostname              String  @unique @db.VarChar(253)
   /// Turns a domain off without losing it. A disabled domain stops getting
   /// certificates renewed and stops resolving to its business.
-  enabled          Boolean @default(true)
+  enabled               Boolean @default(true)
   createdBySystemUserId String? @db.Char(36)
-  createdAt        BigInt
-  updatedAt        BigInt
+  createdAt             BigInt
+  updatedAt             BigInt
 
   tenantBusiness TenantBusiness @relation(fields: [tenantBusinessId], references: [id])
 
@@ -798,4 +800,184 @@ model ApiKeyScopeTemplateItem {
   @@id([templateId, permissionKey])
   @@index([permissionKey])
   @@map("api_key_scope_template_items")
+}
+
+// ------------------------------------------------------------------
+// Tenant business settings.
+//
+// SettingDefinition is a system-authored catalogue. Every ACTIVE definition
+// is copied into TenantBusinessSetting when a business is created, giving
+// each business its own independently-editable value. Businesses that predate
+// a definition are backfilled by SettingsSyncService, which records what it
+// did in TenantBusinessSettingSyncLog.
+//
+// The per-business row deliberately DUPLICATES label/type/rules from the
+// definition rather than joining: a definition may later be re-worded or
+// retired, and an already-configured business must keep rendering and
+// validating against the terms it was set up with. Every read path therefore
+// queries only tenant_business_settings; settingDefinitionId is provenance
+// and sync bookkeeping, not a lookup.
+// ------------------------------------------------------------------
+
+enum SettingValueType {
+  STRING
+  INTEGER
+  DECIMAL
+  BOOLEAN
+  JSON
+  ARRAY
+  OBJECT
+  DATE
+  DATETIME
+  TIME
+  COLOR
+  FILE
+  URL
+  EMAIL
+  PHONE
+}
+
+/// No DELETED member: a definition is retired with INACTIVE, which stops it
+/// being copied into new businesses while leaving every existing copy alone.
+/// Deleting one would orphan rows that are still being read.
+enum SettingDefinitionStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TenantBusinessSettingStatus {
+  ACTIVE
+  INACTIVE
+  DELETED
+}
+
+enum SettingSyncAction {
+  INSERTED
+  SKIPPED
+  FAILED
+}
+
+/// The system-authored catalogue of settings every tenant business carries.
+///
+/// There is no delete route and no deletedAt: see SettingDefinitionStatus.
+/// `isRequired` lives here only - it is deliberately NOT copied onto the
+/// per-business row, because nothing enforces it on write and a flag no code
+/// reads is worse than no flag.
+model SettingDefinition {
+  id          String  @id @db.Char(36) // UUIDv7
+  systemCode  String  @unique @db.VarChar(30)
+  category    String  @db.VarChar(50)
+  subCategory String? @db.VarChar(50)
+
+  /// Stable identifier application code reads a setting by. Lowercased on
+  /// write, so `Customer.CodePrefix` and `customer.codePrefix` are one key -
+  /// Postgres compares text case-sensitively and this column is plain
+  /// VarChar, not citext (which would need an extension and a Prisma preview
+  /// flag).
+  settingKey String @unique @db.VarChar(150)
+
+  settingLabel String           @db.VarChar(150)
+  description  String?          @db.VarChar(500)
+  valueType    SettingValueType
+  defaultValue String?          @db.Text
+
+  /// JSON: { min, max, minLength, maxLength, pattern, enum[], multiEnum[] },
+  /// plus `accept` (file picker hint) and `ref` (record picker) which only the
+  /// console reads. Malformed JSON here is ignored rather than failing writes.
+  validationRules String? @db.VarChar(2000)
+
+  /// Advisory only; no write path enforces it.
+  isRequired Boolean @default(false)
+
+  /// Stored AES-256-GCM encrypted and masked in every API response.
+  isEncrypted Boolean @default(false)
+
+  /// The default stamped into NEW copies. The live lock is the per-business
+  /// row's own isReadonly, so one business can be granted an exception
+  /// without the catalogue overriding it later.
+  isReadonly Boolean @default(false)
+
+  /// Kept off the settings screen. The API still returns it, because
+  /// application code may read a setting the user is not meant to edit.
+  isVisible Boolean @default(true)
+
+  /// Backfill existing businesses when this definition is created, or when
+  /// the flag is turned on.
+  autoSyncToExistingTenants Boolean @default(false)
+
+  sortOrder Int                     @default(0)
+  status    SettingDefinitionStatus @default(ACTIVE)
+  createdAt BigInt
+  updatedAt BigInt
+
+  tenantBusinessSettings TenantBusinessSetting[]
+  syncLogs               TenantBusinessSettingSyncLog[]
+
+  @@index([status])
+  @@index([category])
+  @@map("setting_definitions")
+}
+
+/// One business's own value for one setting, plus its own copy of how that
+/// setting is labelled, typed and validated. See the section docblock above
+/// for why the copy exists.
+model TenantBusinessSetting {
+  id                  String @id @db.Char(36) // UUIDv7
+  systemCode          String @unique @db.VarChar(40)
+  tenantBusinessId    String @db.Char(36)
+  settingDefinitionId String @db.Char(36)
+
+  category     String?          @db.VarChar(50)
+  subCategory  String?          @db.VarChar(50)
+  settingKey   String           @db.VarChar(150)
+  settingLabel String           @db.VarChar(150)
+  description  String?          @db.VarChar(500)
+  valueType    SettingValueType
+
+  /// Null means "never set". Reads do NOT fall back to the definition's
+  /// default - the copy already carries it, and a fallback would hide a row
+  /// that failed to copy.
+  settingValue String? @db.Text
+
+  validationRules String? @db.VarChar(2000)
+  isEncrypted     Boolean @default(false)
+  isReadonly      Boolean @default(false)
+  isVisible       Boolean @default(true)
+  sortOrder       Int     @default(0)
+
+  status    TenantBusinessSettingStatus @default(ACTIVE)
+  createdBy String?                     @db.Char(36)
+  updatedBy String?                     @db.Char(36)
+  createdAt BigInt
+  updatedAt BigInt
+  deletedAt BigInt?
+
+  tenantBusiness    TenantBusiness    @relation(fields: [tenantBusinessId], references: [id])
+  settingDefinition SettingDefinition @relation(fields: [settingDefinitionId], references: [id])
+
+  @@unique([tenantBusinessId, settingKey])
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@index([settingDefinitionId])
+  @@map("tenant_business_settings")
+}
+
+/// Append-only record of what a sync run did. No unique constraint: the same
+/// business and definition legitimately appear once per run.
+model TenantBusinessSettingSyncLog {
+  id                  String            @id @db.Char(36) // UUIDv7
+  tenantBusinessId    String            @db.Char(36)
+  settingDefinitionId String            @db.Char(36)
+  action              SettingSyncAction
+  remarks             String?           @db.VarChar(500)
+  syncedBy            String?           @db.Char(36)
+  syncedAt            BigInt
+
+  tenantBusiness    TenantBusiness    @relation(fields: [tenantBusinessId], references: [id])
+  settingDefinition SettingDefinition @relation(fields: [settingDefinitionId], references: [id])
+
+  @@index([tenantBusinessId])
+  @@index([settingDefinitionId])
+  @@index([syncedAt])
+  @@map("tenant_business_setting_sync_logs")
 }

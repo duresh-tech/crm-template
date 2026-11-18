@@ -23,12 +23,12 @@ for the other. See [Authentication](/logic/auth).
 
 ## Authorization
 
-Permissions are **data**, not role checks: 118 keys resolved from
+Permissions are **data**, not role checks: 127 keys resolved from
 `role_permissions` on every request.
 
 There is **no super-admin bypass** in either guard. Nothing anywhere reads
 "is this user an admin?" — so `SYSTEM_SUPER_ADMIN` only works because it
-genuinely holds all 118 grants, and a role with 117 of them is exactly one
+genuinely holds all 127 grants, and a role with 126 of them is exactly one
 permission short. See [RBAC & permissions](/logic/rbac-permissions).
 
 The console gates its own UI on the same keys, but that mirrors the backend

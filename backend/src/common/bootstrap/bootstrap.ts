@@ -44,6 +44,8 @@ import { decryptValue, encryptValue } from '../utils/encryption.util';
  * Accepts either a PrismaClient or a `$transaction` client -- PrismaClient
  * satisfies TransactionClient structurally.
  */
+import { settingRowFromDefinition } from '../../tenant-business-settings/setting-row.util';
+
 export type PrismaLike = Prisma.TransactionClient;
 
 export interface BootstrapAdminInput {
@@ -76,6 +78,8 @@ export interface BootstrapResult {
   roleKey: string;
   permissionCount: number;
   tenantRoleCreated: boolean;
+  /** Setting definitions seeded into the catalogue. */
+  settingDefinitionCount: number;
 }
 
 /** Thrown when bootstrap is attempted on an already-initialized instance. */
@@ -118,7 +122,7 @@ export async function cleanupRemovedPermissions(db: PrismaLike): Promise<number>
 
 /**
  * Insert any missing permissions and return a key -> id map of all of them.
- * One createMany instead of 118 sequential upserts.
+ * One createMany instead of 127 sequential upserts.
  */
 export async function syncPermissions(db: PrismaLike): Promise<Map<string, string>> {
   const timestamp = now();
@@ -318,6 +322,11 @@ export async function bootstrapInstance(
   // console key would sign in and then 401 on everything.
   const consoleKeyPrefix = await createConsoleKey(db, timestamp);
 
+  // The setting catalogue. No business exists yet on a fresh install, so
+  // there is nothing to backfill - every business created from here on gets
+  // its copies inside its own creation transaction.
+  const settingDefinitionCount = await syncSettingDefinitions(db);
+
   // Audit record only -- never read for gating (see the header note).
   await upsertAppSetting(
     db,
@@ -335,6 +344,7 @@ export async function bootstrapInstance(
     roleKey: SYSTEM_SUPER_ADMIN_ROLE_KEY,
     permissionCount: allPermissionIds.length,
     tenantRoleCreated,
+    settingDefinitionCount,
   };
 }
 
@@ -463,4 +473,193 @@ export async function consoleKeyToken(db: PrismaLike): Promise<string | null> {
 export async function ensureConsoleKey(db: PrismaLike): Promise<string | null> {
   if (await consoleKeyToken(db)) return null;
   return createConsoleKey(db, now());
+}
+
+// ---------------------------------------------------------------------------
+// Tenant business setting definitions
+// ---------------------------------------------------------------------------
+
+interface SeedSettingDefinition {
+  category: string;
+  settingKey: string;
+  settingLabel: string;
+  description: string;
+  valueType: 'STRING' | 'INTEGER' | 'BOOLEAN';
+  defaultValue: string;
+  validationRules?: string;
+  isReadonly?: boolean;
+  sortOrder: number;
+}
+
+/**
+ * The catalogue every tenant business starts with.
+ *
+ * Deliberately small: only settings something in this CRM actually reads. The
+ * reference this was ported from seeds dozens that drive invoicing, wallets
+ * and payment gateways which do not exist here - they would render on the
+ * settings screen with nothing behind them, which is worse than absent.
+ *
+ * Adding one later needs no code change: create the definition through
+ * /system/setting-definitions with autoSyncToExistingTenants, and existing
+ * businesses are backfilled.
+ */
+export const SETTING_DEFINITIONS: SeedSettingDefinition[] = [
+  {
+    category: 'General',
+    settingKey: 'general.timezone',
+    settingLabel: 'Time zone',
+    description: 'IANA name, e.g. Asia/Kolkata. Dates are displayed in this zone.',
+    valueType: 'STRING',
+    defaultValue: 'Asia/Kolkata',
+    sortOrder: 10,
+  },
+  {
+    category: 'General',
+    settingKey: 'general.dateformat',
+    settingLabel: 'Date format',
+    description: 'How dates are shown across the portal.',
+    valueType: 'STRING',
+    defaultValue: 'DD-MM-YYYY',
+    validationRules: JSON.stringify({ enum: ['DD-MM-YYYY', 'MM-DD-YYYY', 'YYYY-MM-DD'] }),
+    sortOrder: 20,
+  },
+  {
+    category: 'General',
+    settingKey: 'general.currencycode',
+    settingLabel: 'Currency',
+    description: 'The currency amounts are shown in.',
+    valueType: 'STRING',
+    defaultValue: 'INR',
+    validationRules: JSON.stringify({ enum: ['INR', 'USD', 'EUR', 'GBP', 'AED'] }),
+    sortOrder: 30,
+  },
+  {
+    category: 'Customers',
+    settingKey: 'customer.codegeneration',
+    settingLabel: 'Customer code generation',
+    description: 'AUTO numbers customers for you; MANUAL expects a code on each one.',
+    valueType: 'STRING',
+    defaultValue: 'AUTO',
+    validationRules: JSON.stringify({ enum: ['AUTO', 'MANUAL'] }),
+    sortOrder: 10,
+  },
+  {
+    category: 'Customers',
+    settingKey: 'customer.codeprefix',
+    settingLabel: 'Customer code prefix',
+    description: 'Prepended to generated customer codes, e.g. CUS.',
+    valueType: 'STRING',
+    defaultValue: 'CUS',
+    validationRules: JSON.stringify({ minLength: 1, maxLength: 10, pattern: '^[A-Za-z0-9-]+$' }),
+    sortOrder: 20,
+  },
+  {
+    category: 'Customers',
+    settingKey: 'customer.nextcode',
+    settingLabel: 'Next customer number',
+    description: 'The number the next generated customer code will use.',
+    valueType: 'INTEGER',
+    defaultValue: '1',
+    validationRules: JSON.stringify({ min: 1 }),
+    // Locked to tenants: it is a counter the server advances, and editing it
+    // by hand is how two customers end up with one code.
+    isReadonly: true,
+    sortOrder: 30,
+  },
+  {
+    category: 'Tax',
+    settingKey: 'tax.taxperitem',
+    settingLabel: 'Tax per item',
+    description: 'Apply tax per line item rather than once on the total.',
+    valueType: 'BOOLEAN',
+    defaultValue: 'false',
+    sortOrder: 10,
+  },
+  {
+    category: 'Tax',
+    settingKey: 'tax.inclusivebydefault',
+    settingLabel: 'Prices include tax by default',
+    description: 'New entries assume the amount already contains tax.',
+    valueType: 'BOOLEAN',
+    defaultValue: 'false',
+    sortOrder: 20,
+  },
+];
+
+/**
+ * Insert any seeded definition the database does not have.
+ *
+ * Matched by settingKey and never updating an existing row: a definition may
+ * have been deliberately re-worded or retired through the UI, and the seed is
+ * not the authority on it once it exists.
+ *
+ * `autoSyncToExistingTenants` stays false on every row. Each definition would
+ * otherwise fire its own full backfill as it is created; callers run one sync
+ * afterwards instead.
+ */
+export async function syncSettingDefinitions(db: PrismaLike): Promise<number> {
+  const existing = await db.settingDefinition.findMany({ select: { settingKey: true } });
+  const held = new Set(existing.map((row) => row.settingKey));
+  const missing = SETTING_DEFINITIONS.filter((def) => !held.has(def.settingKey));
+  if (missing.length === 0) return 0;
+
+  const timestamp = now();
+  await db.settingDefinition.createMany({
+    data: missing.map((def, index) => ({
+      id: newId(),
+      systemCode: `${newSystemCode('SDF')}-${index}`,
+      category: def.category,
+      settingKey: def.settingKey,
+      settingLabel: def.settingLabel,
+      description: def.description,
+      valueType: def.valueType,
+      defaultValue: def.defaultValue,
+      validationRules: def.validationRules,
+      isReadonly: def.isReadonly ?? false,
+      autoSyncToExistingTenants: false,
+      sortOrder: def.sortOrder,
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    })),
+  });
+  return missing.length;
+}
+
+/**
+ * Give every existing business the ACTIVE definitions it has no row for.
+ *
+ * Insert-only, matched by settingKey, so a business that has customized a
+ * value keeps it. This is the seed's own backfill; the running API does the
+ * same work through SettingsSyncService, which additionally writes sync-log
+ * rows. Nothing is logged here - a seed run is not an operator action anyone
+ * needs an audit trail of.
+ */
+export async function backfillBusinessSettings(db: PrismaLike): Promise<number> {
+  const definitions = await db.settingDefinition.findMany({ where: { status: 'ACTIVE' } });
+  if (definitions.length === 0) return 0;
+
+  const businesses = await db.tenantBusiness.findMany({
+    where: { status: { not: 'DELETED' } },
+    select: { id: true },
+  });
+
+  let inserted = 0;
+  for (const business of businesses) {
+    const rows = await db.tenantBusinessSetting.findMany({
+      where: { tenantBusinessId: business.id, status: { not: 'DELETED' } },
+      select: { settingKey: true },
+    });
+    const held = new Set(rows.map((row) => row.settingKey));
+    const missing = definitions.filter((def) => !held.has(def.settingKey));
+    if (missing.length === 0) continue;
+
+    const timestamp = now();
+    await db.tenantBusinessSetting.createMany({
+      data: missing.map((def, index) =>
+        settingRowFromDefinition(def, business.id, timestamp, index),
+      ),
+    });
+    inserted += missing.length;
+  }
+  return inserted;
 }

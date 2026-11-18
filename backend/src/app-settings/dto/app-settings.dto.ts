@@ -1,5 +1,6 @@
 import { createZodDto } from 'nestjs-zod';
 import { z } from 'zod';
+import { checkValueType } from '../../common/utils/setting-value.util';
 
 export const AppSettingDataTypeEnum = z.enum([
   'STRING',
@@ -15,43 +16,18 @@ export const AppSettingDataTypeEnum = z.enum([
 ]);
 const AppSettingStatusEnum = z.enum(['ACTIVE', 'INACTIVE', 'BLOCKED', 'DELETED']);
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
-const TIME_PATTERN = /^\d{2}:\d{2}(:\d{2})?$/;
-
 /** Shared by the create DTO's refinement and the service's update path (which
- * must validate against the row's existing, immutable dataType). */
+ * must validate against the row's existing, immutable dataType).
+ *
+ * The per-type checks live in `common/utils/setting-value.util.ts`, which the
+ * tenant business settings store uses too - nine of these ten types are the
+ * same check, and two copies of them would drift. `TEXT` is this store's own
+ * and maps onto STRING, which is unchecked anyway. */
 export function validateValueForDataType(
   dataType: z.infer<typeof AppSettingDataTypeEnum>,
   value: string,
 ): string | null {
-  switch (dataType) {
-    case 'INTEGER':
-      return /^-?\d+$/.test(value) ? null : 'value must be an integer';
-    case 'DECIMAL':
-      return value !== '' && !Number.isNaN(Number(value)) ? null : 'value must be a decimal number';
-    case 'BOOLEAN':
-      return value === 'true' || value === 'false' ? null : 'value must be "true" or "false"';
-    case 'JSON':
-      try {
-        JSON.parse(value);
-        return null;
-      } catch {
-        return 'value must be valid JSON';
-      }
-    case 'DATE':
-      return DATE_PATTERN.test(value) && !Number.isNaN(Date.parse(value))
-        ? null
-        : 'value must be a date in YYYY-MM-DD format';
-    case 'DATETIME':
-      return !Number.isNaN(Date.parse(value)) ? null : 'value must be a valid ISO datetime';
-    case 'TIME':
-      return TIME_PATTERN.test(value) ? null : 'value must be a time in HH:mm or HH:mm:ss format';
-    case 'STRING':
-    case 'TEXT':
-    case 'FILE':
-    default:
-      return null;
-  }
+  return checkValueType(dataType === 'TEXT' ? 'STRING' : dataType, value);
 }
 
 const CreateAppSettingSchema = z

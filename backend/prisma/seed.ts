@@ -19,10 +19,12 @@
 import { PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
 import {
+  backfillBusinessSettings,
   bootstrapInstance,
   ensureConsoleKey,
   isInitialized,
   syncPermissionsAndGrants,
+  syncSettingDefinitions,
 } from '../src/common/bootstrap/bootstrap';
 
 const prisma = new PrismaClient();
@@ -49,8 +51,18 @@ async function main() {
         : '  = console key already present',
     );
 
+    // Same reasoning for settings: a definition added to the catalogue after
+    // setup reaches neither this instance nor the businesses already on it,
+    // and the settings screen would simply not show it. Insert-only, so a
+    // business that has customized a value keeps it.
+    const definitions = await syncSettingDefinitions(prisma);
+    const settings = await backfillBusinessSettings(prisma);
+    console.log(`  + added ${definitions} setting definition(s)`);
+    console.log(`  + copied ${settings} setting(s) into existing businesses`);
+
+    const changed = added + granted + definitions + settings;
     console.log(
-      added === 0 && granted === 0 && !consoleKey
+      changed === 0 && !consoleKey
         ? 'Nothing to change. To start over: drop the database volume, then re-run.'
         : 'Done. Signed-in users pick this up on their next request - no re-login needed.',
     );
@@ -84,6 +96,7 @@ async function main() {
   if (result.tenantRoleCreated) console.log('  + role TENANT_ADMIN (tenant portal)');
   console.log(`  + user ${result.username} (password: ${password})`);
   console.log(`  + console key ${result.consoleKeyPrefix}`);
+  console.log(`  + ${result.settingDefinitionCount} setting definitions`);
   console.log('Seed complete.');
 }
 

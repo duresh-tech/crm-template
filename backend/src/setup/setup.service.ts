@@ -150,6 +150,7 @@ export class SetupService {
         roleKey: result.roleKey,
         permissionCount: result.permissionCount,
         tenantRoleCreated: result.tenantRoleCreated,
+        settingDefinitionCount: result.settingDefinitionCount,
       };
     } catch (error) {
       // Raced with a concurrent initialize; the transaction re-checked and bailed.

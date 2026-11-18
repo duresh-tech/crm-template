@@ -4,7 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
-import { ArrowLeftRight, Building, Building2, ChevronRight, Contact, CreditCard, Globe, KeyRound, LayoutDashboard, LayoutList, Mail, MapPin, Network, Percent, Route, ShieldCheck, SlidersHorizontal, UserCog, Users, Wifi } from "lucide-react";
+import { ArrowLeftRight, Building, Building2, ChevronRight, Contact, CreditCard, Globe, KeyRound, LayoutDashboard, LayoutList, Mail, MapPin, Network, Percent, RefreshCw, Route, Settings2, ShieldCheck, SlidersHorizontal, UserCog, Users, Wifi } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { useSidebarSections } from "@/hooks/use-sidebar-sections";
@@ -36,6 +36,12 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/system/dashboard/tenant-business-domains", label: "Business Domains", icon: Globe, permission: "tenant-business-domains:list", section: "Tenants" },
   { href: "/system/dashboard/tenant-users", label: "Tenant Users", icon: UserCog, permission: "tenant-users:read", section: "Tenants" },
   { href: "/system/dashboard/tenant-customers", label: "Customers", icon: Contact, permission: "tenant-customers:view", section: "Tenants" },
+
+  // The catalogue of per-business settings, the values themselves, and the
+  // backfill that gets a definition onto businesses that predate it.
+  { href: "/system/dashboard/setting-definitions", label: "Setting Definitions", icon: Settings2, permission: "setting-definitions:list", section: "Business Settings" },
+  { href: "/system/dashboard/tenant-business-settings", label: "Business Settings", icon: SlidersHorizontal, permission: "tenant-business-settings:list", section: "Business Settings" },
+  { href: "/system/dashboard/settings-sync", label: "Settings Sync", icon: RefreshCw, permission: "settings-sync:logs", section: "Business Settings" },
 
   // Day-to-day reference data a business runs on.
   { href: "/system/dashboard/tenant-business-branches", label: "Business Branches", icon: Building, permission: "tenant-business-branches:list", section: "Operations" },

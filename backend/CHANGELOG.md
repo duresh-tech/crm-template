@@ -7,6 +7,86 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.9.0] - 2026-11-18
+
+### Added
+
+- **Tenant business settings.** A system-authored catalogue
+  (`setting_definitions`) that every business carries its own editable
+  copy of (`tenant_business_settings`), with a backfill for businesses
+  that predate a definition (`settings-sync`). Until now a business's
+  configuration was eight fixed tables; adding a new setting meant a
+  migration and a screen.
+- The per-business row **duplicates** label, type and rules from the
+  definition rather than joining to it. A definition may later be
+  re-worded or retired, and an already-configured business must keep
+  rendering and validating against the terms it was set up with. Every
+  read path queries only `tenant_business_settings`;
+  `settingDefinitionId` is provenance, not a lookup.
+- `SettingValueType` with 15 members. The existing
+  `AppSettingDataType` is untouched - the two stores are separate, and
+  only the per-type checks are shared.
+- `POST /system/settings-sync` is **insert-only, matched by
+  settingKey**: it never overwrites a value and never refreshes a label
+  on a row that exists, which is the above decision in force. `dryRun`
+  reports what it would insert.
+- `src/common/utils/setting-value.util.ts`: one
+  `validateSettingValue(valueType, value, rules?)` returning a message
+  or null, used by the definition DTOs and by every value write.
+  `app_settings` now delegates its nine overlapping type checks to the
+  same function instead of keeping a second copy.
+- 9 permissions, 118 -> 127 across 26 modules: `setting-definitions`
+  (4), `tenant-business-settings` (3), `settings-sync` (run, logs).
+  Tenant roles receive `tenant-business-settings:view|update` only -
+  a tenant edits values, never the catalogue.
+- A small seeded catalogue in the shared bootstrap (time zone, date
+  format, currency, customer code generation/prefix/next number, two
+  tax defaults), so the feature is not an empty screen on a fresh
+  install. `npm run seed` on an existing instance adds definitions and
+  backfills businesses, alongside the permission sync it already does.
+
+### Changed
+
+- **`tenant-business.service.create` now runs in a transaction**, and
+  copies the setting defaults down inside it. A business whose settings
+  rows failed to write would render an empty screen and break any code
+  reading a setting by key, with nothing to say why; rolling the
+  business back is the honest failure.
+- Encrypted values are masked to `''` on every response, and a blank
+  submitted value means **unchanged**, not cleared - on the batch path
+  as well as the single one. Encrypting `''` would destroy a working
+  credential and only surface later as an unrelated failure.
+  Consequence, deliberate: an encrypted setting cannot be cleared
+  through the API.
+- Turning `isEncrypted` on is **refused** once businesses hold copies.
+  Their values are plain text, and the read path would hand them to
+  `decryptValue`, so the setting would stop loading for every business
+  at once with a decryption error as the only clue.
+
+### Fixed
+
+Two gaps carried by the implementation this was ported from, closed
+here rather than ported:
+
+- **The FILE path check reached the batch update.** There it guards the
+  single-row system update and is absent from the tenant batch update -
+  the path tenants actually save file settings through - so `../` or
+  another business's path was stored verbatim. The check now lives
+  inside `validateSettingValue`, which every write path already calls,
+  so there is no second place to forget it.
+- **The tenant batch accepts `tenantBusinessId`.** There the GET names
+  a business while the PATCH that saves the same screen resolves one
+  with `findFirst` and no ordering, so a user mapped to several reads
+  one business and writes another. Both now go through the same
+  `resolveBusiness`, which refuses to guess.
+- A sync no longer writes a `SKIPPED` row per definition per business.
+  That is `definitions x businesses` rows on every run, burying the
+  insertions and failures worth reading; the count is in the response.
+- `autoSyncToExistingTenants` backfills **that one definition** with
+  the acting user recorded, rather than re-running a full cross-tenant
+  sync of the whole catalogue with no actor.
+
+
 ## [1.8.0] - 2026-11-18
 
 ### Added

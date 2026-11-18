@@ -48,7 +48,7 @@ Authorization is data. Neither `PermissionsGuard` nor `TenantPermissionsGuard`
 contains a role-name shortcut, and the JWT strategies re-resolve permissions
 from `role_permissions` on every request.
 
-So `SYSTEM_SUPER_ADMIN` works only because it holds all 107
+So `SYSTEM_SUPER_ADMIN` works only because it holds all 118
 `role_permissions` rows. **Never add a bypass**, and never grant
 `visibleToTenants: true` to that role — a tenant user assigned it would hold
 every system permission in the tenant portal.
@@ -62,6 +62,36 @@ every system permission in the tenant portal.
 - "Is this instance initialized?" is `systemUser.count() > 0`, never a flag row
   in `app_settings` — that store is editable through the admin UI, so a flag
   there could be deleted to re-open the installer.
+
+## Every request needs an API key
+
+`ApiKeyGuard` is global and **fails closed**. A route with no decorator needs a
+valid key; `@SkipApiKey()` is the only exemption and there are exactly four,
+each because the caller cannot present one: `system/setup/*`, `system/health`,
+`public/site/allowed` (Caddy issues a bare GET) and `public/site/resolve`.
+
+**`@Public()` and `@SkipApiKey()` are different axes.** `@Public()` skips the
+system JWT guard only; `@SkipApiKey()` skips the key only. A console route
+declares neither. A tenant route declares `@Public()` (so the tenant guard pair
+can take over) and still needs a key. Confusing the two either locks out the
+console or opens every route.
+
+- **The console's key is issued by the bootstrap, not configured.** It lives in
+  `app_settings['console.api_key']`, encrypted, and `GET /system/setup/status`
+  serves it back at run time. Do not reintroduce a `CONSOLE_API_KEY` env var or
+  a proxy-level header injection: that was two values to keep in step, and it
+  needed one mechanism for Docker and another for `npm run dev`.
+- `/uploads` is served by `app.useStaticAssets()`, **outside** Nest's guard
+  pipeline, so stored files need no key. That is what lets an `<img src>` work.
+- Secrets are SHA-256, deliberately not Argon2id: 32 bytes of CSPRNG output has
+  no guess space for a slow KDF to protect, and verification runs on every
+  request where a slow hash is a CPU-exhaustion lever.
+- A key is a **subset of its issuer**, checked on write, and on a business key
+  intersected with the owner's current role permissions at verify time.
+- `SETTINGS_ENCRYPTION_KEY` is optional and derived from `JWT_ACCESS_SECRET`
+  when unset — so a fresh install needs no file edited before the wizard runs.
+  Rotating `JWT_ACCESS_SECRET` without setting it makes stored encrypted values
+  unreadable; `npm run console-key` reissues the console's.
 
 ## There is no public registration
 

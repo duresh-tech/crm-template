@@ -1,13 +1,14 @@
 "use client";
 
 import * as React from "react";
-import { getApiUrl } from "@/lib/runtime-config";
+import {
+  fetchSetupStatus,
+  invalidateSetupStatus,
+  type SetupStatus,
+} from "@/lib/setup-status";
 
-export interface SetupStatus {
-  initialized: boolean;
-  appName: string;
-  logoPath: string | null;
-}
+export { invalidateSetupStatus };
+export type { SetupStatus };
 
 /**
  * Whether this instance has completed first-run setup.
@@ -16,35 +17,11 @@ export interface SetupStatus {
  * failed. Callers must NOT redirect on null: a backend hiccup would otherwise
  * bounce signed-in users into the installer.
  *
- * Cached in a module-level promise so the several entry points that gate on
- * this (both session providers and both login pages) share one request.
- *
- * Deliberately a raw fetch rather than the api() client: api()'s 401 handler
- * hard-redirects to /system/login, which would fight the gate it feeds.
+ * The request itself, its cache and its invalidation live in
+ * `lib/setup-status.ts`, because the API clients need the console key out of
+ * the same response and two caches of one endpoint would mean two requests
+ * and two things to invalidate.
  */
-let cached: Promise<SetupStatus> | null = null;
-
-function fetchSetupStatus(): Promise<SetupStatus> {
-  cached ??= fetch(`${getApiUrl()}/system/setup/status`, {
-    headers: { "x-device-type": "website" },
-  })
-    .then((response) => {
-      if (!response.ok) throw new Error(`Setup status failed (${response.status})`);
-      return response.json() as Promise<SetupStatus>;
-    })
-    .catch((error) => {
-      // Do not memoize a failure: let the next mount retry.
-      cached = null;
-      throw error;
-    });
-  return cached;
-}
-
-/** Clears the cache, e.g. right after the wizard completes. */
-export function invalidateSetupStatus() {
-  cached = null;
-}
-
 export function useSetupStatus(): {
   initialized: boolean | null;
   status: SetupStatus | null;

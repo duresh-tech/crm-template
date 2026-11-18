@@ -11,20 +11,12 @@ const securityHeaders = [
   },
 ];
 
-// Dev-only reverse proxy, so `npm run dev` behaves like the nginx gateway
-// does in Docker: the browser calls the page's own origin and Next forwards
-// /api and /uploads to the backend.
+// The dev-mode reverse proxy that used to live here (a rewrite of /api and
+// /uploads to API_PROXY_TARGET) now lives in src/middleware.ts.
 //
-// Without this, host-native development would be the only place using an
-// absolute API URL, which means CORS, a second code path, and no way to test
-// a tenant business domain locally - the whole point being that
-// http://acme.localhost:3000 must work the same as it does behind the
-// gateway.
-//
-// Production deliberately returns nothing: nginx owns these paths there, and
-// a second rewrite would be a conflicting path to the same place.
-const API_PROXY_TARGET = process.env.API_PROXY_TARGET ?? "http://localhost:4000";
-
+// It had to move: the API requires an x-api-key header on every call, and a
+// rewrite cannot add a REQUEST header - only middleware can. Keeping a rewrite
+// as well would be a second, conflicting path to the same place.
 const nextConfig: NextConfig = {
   // Self-contained server bundle for the Docker runtime image. Note that
   // .next/static is NOT included in standalone output and must be copied
@@ -33,15 +25,6 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   async headers() {
     return [{ source: "/(.*)", headers: securityHeaders }];
-  },
-  async rewrites() {
-    if (process.env.NODE_ENV === "production") return [];
-    return [
-      { source: "/api/:path*", destination: `${API_PROXY_TARGET}/api/:path*` },
-      // getUploadsOrigin() resolves to "" from a relative APP_API_URL, so
-      // uploadUrl() produces /uploads/<path> - which needs forwarding too.
-      { source: "/uploads/:path*", destination: `${API_PROXY_TARGET}/uploads/:path*` },
-    ];
   },
 };
 

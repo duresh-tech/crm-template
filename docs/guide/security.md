@@ -23,16 +23,39 @@ for the other. See [Authentication](/logic/auth).
 
 ## Authorization
 
-Permissions are **data**, not role checks: 107 keys resolved from
+Permissions are **data**, not role checks: 118 keys resolved from
 `role_permissions` on every request.
 
 There is **no super-admin bypass** in either guard. Nothing anywhere reads
 "is this user an admin?" — so `SYSTEM_SUPER_ADMIN` only works because it
-genuinely holds all 107 grants, and a role with 106 of them is exactly one
+genuinely holds all 118 grants, and a role with 117 of them is exactly one
 permission short. See [RBAC & permissions](/logic/rbac-permissions).
 
 The console gates its own UI on the same keys, but that mirrors the backend
 rather than replacing it — the API is the only authority.
+
+### API keys authenticate the application
+
+A separate axis from RBAC. Every request needs an API key, and the guard
+**fails closed**, with four exemptions for callers that cannot present one.
+The console has one of its own, issued by the setup wizard and served back to
+it at run time, so there is nothing to configure.
+
+Two decorators, two guards, and they are easy to confuse:
+
+| Decorator | Skips | Does not skip |
+| --- | --- | --- |
+| `@Public()` | the system JWT guard | the API key, or a tenant guard added with `@UseGuards` |
+| `@SkipApiKey()` | the API key | the JWT, or RBAC |
+
+A key is always a **subset of its issuer**, and on a business key the stored
+scopes are intersected with the owning role's *current* permissions at verify
+time — so revoking a permission from a role narrows every key that leaned on it
+on the next request, rather than leaving a stale credential holding a scope its
+owner has lost.
+
+Secrets are stored as SHA-256 only, never recoverable, and revoking scrubs the
+hash outright. Full detail in [API keys](./api-keys).
 
 ## No public registration
 

@@ -31,7 +31,7 @@ the end, so a failure can never leave a half-initialized instance.
 
 1. Re-checks that no system user exists (closing the race between two
    concurrent calls).
-2. Inserts all **107 permissions** across 21 modules, in one statement.
+2. Inserts all **118 permissions** across 23 modules, in one statement.
 3. Creates **`SYSTEM_SUPER_ADMIN`** (`isSystem: true`,
    `visibleToTenants: false`) and grants it every permission.
 4. Optionally creates `TENANT_ADMIN` (`visibleToTenants: true`) with the
@@ -39,6 +39,14 @@ the end, so a failure can never leave a half-initialized instance.
 5. Creates the administrator, with the username and email **lowercased**.
 6. Writes `app.name`, `app.logo_path` (only if a logo was uploaded) and
    `app.setup_completed_at`.
+7. Issues the **console's own API key** and stores it encrypted in
+   `console.api_key`.
+
+Step 7 is in the same transaction as the rest for a reason: every API route
+requires a key, so an instance with an administrator but no console key would
+sign in and then fail on everything. `GET /system/setup/status` serves the key
+back to the console at run time — there is nothing to configure, and nothing to
+keep in step between two files. See [API keys](./api-keys#the-console-s-key).
 
 The password is hashed with argon2id *before* the transaction opens — argon2
 can take around a second on a CPU-limited container, which is long enough to
@@ -142,6 +150,6 @@ Create one under **Roles** with "visible to tenants" enabled, or tick the box
 in the wizard.
 
 ::: danger Never make SYSTEM_SUPER_ADMIN tenant-visible
-A tenant user assigned it would sign into the tenant portal holding all 107
+A tenant user assigned it would sign into the tenant portal holding all 118
 system-level permissions.
 :::

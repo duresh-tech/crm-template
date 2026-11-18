@@ -99,6 +99,16 @@ server {
     # URI reaches the API unrewritten.
     location ~ ^/(api/|uploads/) {
         include /etc/nginx/snippets/proxy.conf;
+
+        # No x-api-key injection here. The API requires a key on every /api
+        # call, but the console sends its own (src/lib/console-key.ts), which
+        # it reads from GET /system/setup/status at run time. One mechanism in
+        # Docker and in `npm run dev`, nothing for this file to hold, and a
+        # reissued key needs no rebuild.
+        #
+        # /uploads is served by app.useStaticAssets(), which mounts on the
+        # Express adapter OUTSIDE Nest's guard pipeline - so stored files need
+        # no key and an <img src> works, which it could not if they did.
         proxy_pass http://api;
     }
 

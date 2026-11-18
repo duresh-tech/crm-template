@@ -11,6 +11,7 @@ import { StorageService, UploadedFileLike } from '../storage/storage.service';
 import {
   AlreadyInitializedError,
   bootstrapInstance,
+  consoleKeyToken,
   isInitialized,
 } from '../common/bootstrap/bootstrap';
 import { APP_LOGO_PATH_KEY, APP_NAME_KEY } from '../common/constants/permissions';
@@ -39,9 +40,13 @@ export class SetupService {
   async status() {
     const initialized = await isInitialized(this.prisma);
 
-    const [nameRow, logoRow] = await Promise.all([
+    const [nameRow, logoRow, consoleApiKey] = await Promise.all([
       this.prisma.appSetting.findFirst({ where: { key: APP_NAME_KEY, status: 'ACTIVE' } }),
       this.prisma.appSetting.findFirst({ where: { key: APP_LOGO_PATH_KEY, status: 'ACTIVE' } }),
+      // Only once initialized. Before that the console talks exclusively to
+      // the setup routes, which need no key, so there is nothing to serve and
+      // no reason for an uninitialized instance to hand anything out.
+      initialized ? consoleKeyToken(this.prisma) : Promise.resolve(null),
     ]);
 
     return {
@@ -49,6 +54,19 @@ export class SetupService {
       appName:
         nameRow?.value?.trim() || this.config.get<string>('APP_NAME', 'CRM Template'),
       logoPath: logoRow?.value || null,
+      /**
+       * The console's own API key.
+       *
+       * Served unauthenticated on purpose: the console is a public web app
+       * and cannot hold a secret the browser does not see. A key states which
+       * APPLICATION is calling - every console route still requires a session
+       * and the permissions behind it, so holding this grants nothing on its
+       * own.
+       *
+       * Null when there is no usable key. The console then shows what to do:
+       * `npm run console-key`.
+       */
+      consoleApiKey,
     };
   }
 
@@ -119,7 +137,8 @@ export class SetupService {
       this.logger.log(
         `Instance initialized: user "${result.username}" with role ${result.roleKey} ` +
           `(${result.permissionCount} permissions)` +
-          (result.tenantRoleCreated ? ' + TENANT_ADMIN' : ''),
+          (result.tenantRoleCreated ? ' + TENANT_ADMIN' : '') +
+          `, console key ${result.consoleKeyPrefix}`,
       );
 
       return {

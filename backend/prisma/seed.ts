@@ -20,6 +20,7 @@ import { PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
 import {
   bootstrapInstance,
+  ensureConsoleKey,
   isInitialized,
   syncPermissionsAndGrants,
 } from '../src/common/bootstrap/bootstrap';
@@ -37,8 +38,19 @@ async function main() {
     console.log(`  - removed ${removed} legacy permission(s)`);
     console.log(`  + added ${added} new permission(s)`);
     console.log(`  + granted ${granted} permission(s) to SYSTEM_SUPER_ADMIN`);
+
+    // An instance set up before the API key requirement has no console key,
+    // and without one the console 401s on every call. Issuing it here means
+    // the upgrade path is `npm run seed`, same as for a new permission.
+    const consoleKey = await ensureConsoleKey(prisma);
     console.log(
-      added === 0 && granted === 0
+      consoleKey
+        ? `  + issued console key ${consoleKey}`
+        : '  = console key already present',
+    );
+
+    console.log(
+      added === 0 && granted === 0 && !consoleKey
         ? 'Nothing to change. To start over: drop the database volume, then re-run.'
         : 'Done. Signed-in users pick this up on their next request - no re-login needed.',
     );
@@ -71,6 +83,7 @@ async function main() {
   console.log(`  + role ${result.roleKey} (all permissions)`);
   if (result.tenantRoleCreated) console.log('  + role TENANT_ADMIN (tenant portal)');
   console.log(`  + user ${result.username} (password: ${password})`);
+  console.log(`  + console key ${result.consoleKeyPrefix}`);
   console.log('Seed complete.');
 }
 

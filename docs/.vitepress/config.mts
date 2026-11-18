@@ -39,6 +39,7 @@ export default defineConfig({
             { text: 'Configuration (.env)', link: '/guide/configuration' },
             { text: 'Docker', link: '/guide/docker' },
             { text: 'Tenant domains', link: '/guide/domains' },
+            { text: 'API keys', link: '/guide/api-keys' },
             { text: 'Database & migrations', link: '/guide/database' },
             { text: 'Architecture', link: '/guide/architecture' },
             { text: 'Security', link: '/guide/security' },

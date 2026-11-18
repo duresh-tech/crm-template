@@ -3,6 +3,7 @@ import { ApiOkResponse, ApiOperation, ApiServiceUnavailableResponse, ApiTags } f
 import { Throttle } from '@nestjs/throttler';
 import { Public } from '../common/decorators/public.decorator';
 import { PrismaService } from '../prisma/prisma.service';
+import { SkipApiKey } from '../common/decorators/skip-api-key.decorator';
 
 /**
  * Liveness/readiness probe for container orchestration (compose
@@ -14,6 +15,9 @@ import { PrismaService } from '../prisma/prisma.service';
  * 400 - both Dockerfiles and the compose healthchecks do exactly that.
  */
 @ApiTags('System / Health')
+// The probe runs before anything is configured, and a container
+// healthcheck has nowhere to read a key from.
+@SkipApiKey()
 @Controller('system/health')
 export class HealthController {
   constructor(private readonly prisma: PrismaService) {}

@@ -7,6 +7,120 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.8.0] - 2026-11-18
+
+### Added
+
+- **API keys** (`src/api-keys/`): machine credentials for external
+  applications, as a **fifth global guard** placed before the session
+  guards so an unknown client is rejected without the cost of resolving
+  a user and its role permissions. System CRUD at `/system/api-keys`
+  and tenant self-service at `/tenant/api-keys` (list, view, create,
+  update, rotate, revoke), six new `api-keys:*` permissions, all of
+  them tenant-visible.
+  - `ApiKeyGuard` **fails closed**: every route needs a valid key
+    unless it carries the new `@SkipApiKey()`. Four routes do, each
+    because the caller cannot present one - `system/setup/*`,
+    `system/health`, `public/site/allowed` (Caddy's TLS check is a bare
+    GET that cannot set headers) and `public/site/resolve`.
+  - `@SkipApiKey()` and `@Public()` are **different axes**: one skips
+    the key, the other the JWT.
+  - Token shape `crm_<type>_<8 hex>.<secret>`, with the public prefix
+    as the unique lookup column. Only a **SHA-256** hash of the secret
+    is stored - deliberately not Argon2id, because the secret is 32
+    bytes of CSPRNG output with no guess space for a slow KDF to
+    protect, and verification runs on every request where a slow hash
+    would be a CPU-exhaustion lever.
+  - A key is always a **subset of its issuer**, enforced server-side
+    because the scope list arrives in the request body. On a business
+    key the stored scopes are also intersected with the owning role's
+    *current* permissions at verify time, so revoking a permission from
+    a role narrows every key that leaned on it on the next request.
+  - No `EXPIRED` status member: expiry is derived from `expiresAt` and
+    the clock in every response rather than stored as a second source
+    of truth. Revoking scrubs the stored hash outright, so the row
+    cannot authenticate again even if a future query forgets the status
+    check. Usage stamps are fire-and-forget and throttled to once a
+    minute per key, so `usageCount` is sampled rather than exact.
+- **API key scope templates** (`src/api-key-scope-templates/`): named
+  scope bundles, with five `api-key-scope-templates:*` permissions.
+  System-authored only; the tenant surface is read-only and gated on
+  `api-keys:create`, since that list exists only to fill the key form.
+  `GET permission-catalogue` returns the catalogue unpaged, because the
+  ordinary permission list caps at 100 and a silently truncated
+  catalogue produces templates missing scopes nobody noticed were
+  absent. Removing a template never changes a key already issued from
+  it - a template is a shortcut at creation time, not a live link.
+- **The setup wizard issues the console's own API key**, so there is no
+  env var to configure and nothing to keep in step between two files.
+  `bootstrapInstance()` creates it in the same transaction as the first
+  admin - an instance with an account but no console key would sign in
+  and then 401 on everything - and stores the whole token encrypted in
+  `app_settings['console.api_key']`.
+  `GET /system/setup/status` serves it back at run time, so a reissued
+  key is picked up on the console's next load with no rebuild. It is
+  served unauthenticated because the console is a public web app that
+  cannot hold a secret the browser does not see: a key states which
+  *application* is calling, and every console route still requires a
+  session and its permissions.
+- **`npm run console-key`** (`node dist/prisma/console-key.js` in the
+  image) reissues it, for an instance that predates the key
+  requirement, one whose console key was revoked, or one whose
+  encryption key changed. `npm run seed` also issues one when missing,
+  so the upgrade path is the same command as for a new permission.
+- **`src/common/utils/encryption.util.ts`**: AES-256-GCM with
+  `SETTINGS_ENCRYPTION_KEY` (64 hex). **Optional** - when unset the key
+  is derived from `JWT_ACCESS_SECRET` by HKDF, so a fresh install needs
+  no file edited before the wizard can run. Documented consequence:
+  with the fallback, rotating `JWT_ACCESS_SECRET` makes every stored
+  encrypted value unreadable.
+- **Reserved app settings.** `console.api_key` is excluded from the App
+  Settings list and single-row reads, and refused by create: it holds a
+  live credential, so listing it would put one on screen and editing it
+  through a text box would lock the console out of its own API.
+- **Tenant business domains** (`src/site/`, `src/tenant-business-domains/`):
+  the endpoint the Caddy edge was already asking for.
+  `GET public/site/allowed` answers its on-demand TLS check (200/404,
+  guarded by `EDGE_ASK_KEY` compared in constant time) and
+  `GET public/site/resolve` tells the console's root page which portal
+  a hostname serves. Hostnames are normalized on write *and* on lookup,
+  the domain list is cached 15s and invalidated on save, and every
+  refusal is logged with what to do about it - a refusal otherwise
+  reaches the browser only as `ERR_SSL_PROTOCOL_ERROR`. Five
+  `tenant-business-domains:*` permissions, system-admin only.
+- **`syncPermissionsAndGrants()`** in the shared bootstrap, and
+  `prisma/seed.ts` now calls it on an already-initialized instance
+  instead of returning early. `npm run seed` is therefore an idempotent
+  permission sync - without which a running instance would never
+  receive new permission rows and every new UI would 403 with no
+  obvious cause.
+
+### Changed
+
+- The permission catalogue is **118 keys across 23 modules**, up from
+  107 across 21.
+- The guard chain is now `DeviceAwareThrottlerGuard` ->
+  `DeviceHeaderGuard` -> `ApiKeyGuard` -> `JwtAuthGuard` ->
+  `PermissionsGuard`.
+- `DeviceAwareThrottlerGuard` reads the **raw** `x-device-type` header
+  rather than `request.deviceType`: it runs before `DeviceHeaderGuard`,
+  so that property is not set yet. It is a capacity knob and not a
+  security control - the value is client-supplied.
+
+### Security
+
+- `TenantBusinessDomain` is **hard-deleted**, the one documented
+  exception to the soft-delete convention: a soft-deleted row would keep
+  holding the unique hostname and block a legitimate re-claim.
+  `enabled` covers turning one off without losing it.
+- Domain CRUD is **system-admin only**, with no tenant self-service
+  twin. Letting a tenant claim arbitrary hostnames would let them assert
+  ownership of a name they do not control and have the edge request a
+  certificate for it.
+- Creating a domain refuses any hostname in `SYSTEM_PORTAL_HOSTS` -
+  without that check an admin could point the console's own domain at a
+  tenant portal and lock themselves out.
+
 ## [1.7.0] - 2026-11-17
 
 ### Changed

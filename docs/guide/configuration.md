@@ -140,13 +140,59 @@ cross-origin browser request.
 Set the `*_BIND` keys to `127.0.0.1` when a reverse proxy fronts the stack —
 Docker's published ports bypass a host firewall such as UFW.
 
+### Encryption at rest
+
+| Key | Default | Notes |
+| --- | --- | --- |
+| `SETTINGS_ENCRYPTION_KEY` | derived | 64 hex characters. AES-256 key for values the app must read back |
+
+Used for the console's own API key today, and for encrypted settings later.
+
+**Optional.** Left empty it is derived from `JWT_ACCESS_SECRET` via HKDF, so a
+fresh install needs no edit here before the setup wizard can run — the wizard
+issues the console's API key itself and stores it with this. The derived key
+is independent of the signing secret, so neither can be recovered from the
+other.
+
+::: warning Set it explicitly on anything long-lived
+With the fallback, rotating `JWT_ACCESS_SECRET` moves the encryption key with
+it and makes every stored encrypted value unreadable. Recovery is
+`npm run console-key` plus re-entering any encrypted settings.
+:::
+
+There is **no API key to configure**: see
+[API keys](./api-keys#the-console-s-key).
+
+### Domains and the edge
+
+| Key | Default | Notes |
+| --- | --- | --- |
+| `SYSTEM_PORTAL_HOSTS` | unset | Hostnames of the system console, comma-separated, no port |
+| `EDGE_ASK_KEY` | unset | Shared secret the edge sends with its TLS check. Empty accepts it |
+| `ACME_EMAIL` | unset | Let's Encrypt account email, for expiry notices |
+| `EDGE_TLS` | unset | `local_certs` uses Caddy's own CA for every name |
+| `EDGE_HTTP_PORT` / `EDGE_HTTPS_PORT` | `80` / `443` | Let's Encrypt needs both reachable |
+| `EDGE_BIND` | `0.0.0.0` | |
+| `PROXY_NETWORK_SUBNET` / `PROXY_EDGE_IP` | `172.31.251.0/24` / `172.31.251.20` | Change both together, in `backend/.env` only |
+
+`SYSTEM_PORTAL_HOSTS` is read once at construction, so changing it needs
+`docker compose up -d --force-recreate api`, not a restart.
+
+::: warning Set SYSTEM_PORTAL_HOSTS before the first HTTPS visit
+The edge issues a certificate only for a hostname the API already knows. On a
+fresh install there are no business domains yet, so leaving this empty means no
+hostname can get one — including the console you would use to add the first
+domain. The API warns at startup. See [Tenant domains](./domains).
+:::
+
 ## console/.env
 
 | Key | Default | Notes |
 | --- | --- | --- |
-| `APP_API_URL` | `http://localhost:4000/api/v1` | **Browser-facing** |
+| `APP_API_URL` | `/api/v1` | **Browser-facing**, and relative: every call is same-origin through the gateway |
 | `APP_NAME` | `CRM Template` | Fallback and initial tab title |
 | `APP_OSM_TILE_URL` | the public OSM server | Places/Streets map picker |
+| `API_PROXY_TARGET` | `http://localhost:4000` | `npm run dev` only — where `src/middleware.ts` forwards `/api` and `/uploads` |
 
 ### Why these are not NEXT_PUBLIC_*
 

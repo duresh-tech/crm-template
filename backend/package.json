@@ -1,6 +1,6 @@
 {
   "name": "crm-template-backend",
-  "version": "1.7.0",
+  "version": "1.8.0",
   "description": "System API - NestJS + Prisma + Passport JWT + RBAC",
   "private": true,
   "scripts": {
@@ -17,6 +17,7 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
     "seed": "ts-node prisma/seed.ts",
+    "console-key": "ts-node prisma/console-key.ts",
     "migrate:deploy": "prisma migrate deploy"
   },
   "dependencies": {

@@ -8,6 +8,7 @@
 
 import { readStored, removeStored, writeStored } from "@/lib/storage";
 import { getApiUrl } from "@/lib/runtime-config";
+import { withConsoleKey } from "@/lib/console-key";
 
 // Re-exported for import-path continuity: callers that need a URL for a stored
 // file should use uploadUrl(path) rather than concatenating an origin.
@@ -72,6 +73,12 @@ export async function api<T = unknown>(
     const csrfToken = getCsrfToken();
     if (csrfToken) headers["x-csrf-token"] = csrfToken;
   }
+  // The console's own API key, issued by the setup wizard and read from
+  // GET /system/setup/status. Sent from here rather than injected by the
+  // gateway, so there is one mechanism in Docker and in `npm run dev` and a
+  // reissued key needs no rebuild. It names the calling APPLICATION; the
+  // Authorization header above is the identity.
+  await withConsoleKey(headers);
 
   const response = await fetch(`${getApiUrl()}${path}`, {
     method,
@@ -118,6 +125,7 @@ export async function uploadFile(file: File): Promise<{ path: string; driver: st
   const headers: Record<string, string> = { "x-device-type": "website" };
   const token = getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  await withConsoleKey(headers);
 
   const response = await fetch(`${getApiUrl()}/system/uploads`, {
     method: "POST",
@@ -144,6 +152,7 @@ export async function uploadAppSettingFile(file: File): Promise<{ path: string }
   const headers: Record<string, string> = { "x-device-type": "website" };
   const token = getAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  await withConsoleKey(headers);
 
   const response = await fetch(`${getApiUrl()}/system/app-settings/upload`, {
     method: "POST",
@@ -168,11 +177,11 @@ async function tryRefresh(): Promise<boolean> {
     if (!csrfToken) return false;
     const response = await fetch(`${getApiUrl()}/system/refresh`, {
       method: "POST",
-      headers: {
+      headers: await withConsoleKey({
         "Content-Type": "application/json",
         "x-device-type": "website",
         "x-csrf-token": csrfToken,
-      },
+      }),
       credentials: "include",
     });
     if (!response.ok) return false;

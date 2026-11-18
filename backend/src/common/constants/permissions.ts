@@ -50,6 +50,13 @@ export const PERMISSION_MODULES: PermissionModule[] = [
   // they do not control and have the edge request a certificate for it.
   { module: 'tenant-business-domains', label: 'Tenant Business Domains', actions: ['create', 'view', 'update', 'delete', 'list'] },
   { module: 'uploads', label: 'Uploads', actions: ['create'] },
+  // Machine credentials. `rotate` and `revoke` are separate from `update`
+  // on purpose: both hand out or destroy a live secret, which is a bigger
+  // act than renaming a key.
+  { module: 'api-keys', label: 'API Keys', actions: ['create', 'view', 'list', 'update', 'revoke', 'rotate'] },
+  // Curated system-side only: tenants read templates to fill a form, but
+  // writing one would let them assemble any scope bundle they liked.
+  { module: 'api-key-scope-templates', label: 'API Key Scope Templates', actions: ['create', 'view', 'list', 'update', 'delete'] },
 ];
 
 export interface PermissionDefinition {
@@ -119,6 +126,15 @@ export const TENANT_ROLE_PERMISSION_KEYS: string[] = [
   'tenant-customers:export',
   'tenant-customers:import',
   'tenant-customers:change_status',
+  // A business manages its own keys. Scope templates are deliberately
+  // absent: the tenant template route is gated on `api-keys:create`, since
+  // the list exists only to fill that form.
+  'api-keys:create',
+  'api-keys:view',
+  'api-keys:list',
+  'api-keys:update',
+  'api-keys:revoke',
+  'api-keys:rotate',
 ];
 
 /**
@@ -138,3 +154,21 @@ export const REMOVED_PERMISSION_MODULES: string[] = [
 export const APP_NAME_KEY = 'app.name';
 export const APP_LOGO_PATH_KEY = 'app.logo_path';
 export const SETUP_COMPLETED_AT_KEY = 'app.setup_completed_at';
+
+/**
+ * The console's own API key, stored encrypted and served to the console at
+ * run time by `GET /system/setup/status`.
+ *
+ * Written by the bootstrap, never by hand.
+ */
+export const CONSOLE_API_KEY_SETTING = 'console.api_key';
+
+/**
+ * App settings the generic App Settings UI must not list, change or delete.
+ *
+ * `console.api_key` holds a live credential: editing it through a text box
+ * would lock the console out of its own API, and the row is machine-written
+ * anyway. `app.name` and `app.logo_path` are deliberately NOT here - they
+ * have their own UI and are meant to be edited.
+ */
+export const RESERVED_APP_SETTING_KEYS: string[] = [CONSOLE_API_KEY_SETTING];

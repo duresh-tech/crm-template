@@ -23,9 +23,11 @@
  *     every request.
  */
 import { Prisma } from '@prisma/client';
+import { createHash, randomBytes } from 'crypto';
 import {
   APP_LOGO_PATH_KEY,
   APP_NAME_KEY,
+  CONSOLE_API_KEY_SETTING,
   PERMISSION_CATALOGUE,
   REMOVED_PERMISSION_MODULES,
   SETUP_COMPLETED_AT_KEY,
@@ -36,6 +38,7 @@ import {
   TENANT_ROLE_PERMISSION_KEYS,
 } from '../constants/permissions';
 import { newId, newSystemCode, now } from '../utils/id.util';
+import { decryptValue, encryptValue } from '../utils/encryption.util';
 
 /**
  * Accepts either a PrismaClient or a `$transaction` client -- PrismaClient
@@ -65,6 +68,8 @@ export interface BootstrapInput {
 }
 
 export interface BootstrapResult {
+  /** The console key's public prefix. Safe to log; the secret is not. */
+  consoleKeyPrefix: string;
   userId: string;
   username: string;
   email: string;
@@ -113,7 +118,7 @@ export async function cleanupRemovedPermissions(db: PrismaLike): Promise<number>
 
 /**
  * Insert any missing permissions and return a key -> id map of all of them.
- * One createMany instead of 107 sequential upserts.
+ * One createMany instead of 118 sequential upserts.
  */
 export async function syncPermissions(db: PrismaLike): Promise<Map<string, string>> {
   const timestamp = now();
@@ -308,6 +313,11 @@ export async function bootstrapInstance(
     await upsertAppSetting(db, APP_LOGO_PATH_KEY, 'STRING', input.logoPath, 'Path to the application logo');
   }
 
+  // The console needs a key before it can make its first call, so the wizard
+  // issues one. In the same transaction: an instance with an admin but no
+  // console key would sign in and then 401 on everything.
+  const consoleKeyPrefix = await createConsoleKey(db, timestamp);
+
   // Audit record only -- never read for gating (see the header note).
   await upsertAppSetting(
     db,
@@ -318,6 +328,7 @@ export async function bootstrapInstance(
   );
 
   return {
+    consoleKeyPrefix,
     userId: user.id,
     username: user.username,
     email: user.email,
@@ -348,4 +359,108 @@ async function upsertAppSetting(
       updatedAt: timestamp,
     },
   });
+}
+
+/** Title of the console's own key, shown in the API Keys list. */
+export const CONSOLE_KEY_TITLE = 'System Console';
+
+/**
+ * Issues the console's own API key and stores the whole token, encrypted, for
+ * `GET /system/setup/status` to serve.
+ *
+ * The console is an ordinary client of the API and needs a key like any
+ * other. It is issued here rather than configured in an env file because an
+ * installer that cannot run until someone edits a file and restarts is a
+ * worse first experience than one that sets itself up - and because the key
+ * would otherwise have to be kept in step in two places by hand.
+ *
+ * Platform-level and **unscoped**: on console routes the signed-in user's
+ * RBAC is the authorisation, and the key only says which application is
+ * calling.
+ *
+ * Returns the public prefix, which is safe to log. The secret is not returned
+ * at all - only its SHA-256 hash is stored, and the encrypted token is read
+ * back through `consoleKeyToken()`.
+ */
+export async function createConsoleKey(db: PrismaLike, timestamp: number): Promise<string> {
+  const keyPrefix = `crm_live_${randomBytes(4).toString('hex')}`;
+  const secret = randomBytes(32).toString('base64url');
+
+  await db.apiKey.create({
+    data: {
+      id: newId(),
+      systemCode: newSystemCode('AKY'),
+      tenantBusinessId: null,
+      title: CONSOLE_KEY_TITLE,
+      description:
+        'Identifies the web console to the API. Issued by the setup wizard and ' +
+        'served to the console at run time by GET /system/setup/status.',
+      keyType: 'LIVE',
+      keyPrefix,
+      secretHash: createHash('sha256').update(secret).digest('hex'),
+      secretLast4: secret.slice(-4),
+      createdAt: timestamp,
+      updatedAt: timestamp,
+    },
+  });
+
+  // Encrypted, because app_settings is readable by anything that can read the
+  // database - and this row is the one place the plaintext token survives.
+  await upsertAppSetting(
+    db,
+    CONSOLE_API_KEY_SETTING,
+    'STRING',
+    encryptValue(`${keyPrefix}.${secret}`),
+    "The console's API key, encrypted. Served by GET /system/setup/status.",
+  );
+
+  return keyPrefix;
+}
+
+/**
+ * The console's key, or null when there is not a usable one.
+ *
+ * Null rather than throwing, for every reason it can be absent: before setup,
+ * on an instance that predates this mechanism, or once the key has been
+ * revoked, suspended, expired or deleted through the API Keys UI. The
+ * recovery in each case is the same - `npm run console-key`.
+ *
+ * The stored row is checked against the live key, not trusted on its own: a
+ * revoked key must stop being served, not keep being handed out until someone
+ * notices.
+ */
+export async function consoleKeyToken(db: PrismaLike): Promise<string | null> {
+  try {
+    const setting = await db.appSetting.findUnique({ where: { key: CONSOLE_API_KEY_SETTING } });
+    if (!setting || setting.status !== 'ACTIVE') return null;
+
+    const token = decryptValue(setting.value);
+    const separator = token.indexOf('.');
+    if (separator < 1) return null;
+
+    const key = await db.apiKey.findUnique({ where: { keyPrefix: token.slice(0, separator) } });
+    const usable =
+      key !== null &&
+      key.status === 'ACTIVE' &&
+      key.deletedAt === null &&
+      key.secretHash !== '' &&
+      (key.expiresAt === null || Number(key.expiresAt) > now());
+
+    return usable ? token : null;
+  } catch {
+    // A decryption failure means the encryption key changed under us. Null is
+    // the honest answer, and `npm run console-key` is the fix.
+    return null;
+  }
+}
+
+/**
+ * Issues a console key if there is no usable one. Idempotent, so the seed can
+ * call it on every run.
+ *
+ * Returns the new prefix, or null when an existing key was left alone.
+ */
+export async function ensureConsoleKey(db: PrismaLike): Promise<string | null> {
+  if (await consoleKeyToken(db)) return null;
+  return createConsoleKey(db, now());
 }

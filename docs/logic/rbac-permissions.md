@@ -29,7 +29,7 @@ Neither `PermissionsGuard` nor `TenantPermissionsGuard` contains anything like
 
 This is the single most important thing to know about the system:
 
-- `SYSTEM_SUPER_ADMIN` works **only** because it physically holds all 107
+- `SYSTEM_SUPER_ADMIN` works **only** because it physically holds all 118
   `role_permissions` rows.
 - A role with 106 of them is short exactly one permission, and the UI will
   quietly hide the corresponding action.
@@ -44,7 +44,7 @@ be maintained.
 ## The catalogue
 
 `backend/src/common/constants/permissions.ts` is the single source of truth:
-21 modules, **107** keys of the form `${moduleName}:${action}`.
+23 modules, **118** keys of the form `${moduleName}:${action}`.
 
 ```ts
 { module: 'tenant-customers', label: 'Tenant Customers',
@@ -57,17 +57,24 @@ thing that could create permissions. The setup wizard needs the same list, so
 it moved here and both import it — otherwise the two bootstrap paths would
 drift and a wizard-created instance would silently differ from a seeded one.
 
-The keys must match the strings in the controllers' decorators. Roughly 96 of
-the 102 appear in a decorator; the rest are read off the caller inside a
-handler (the `delete_system` family) or are reserved.
+The keys must match the strings in the controllers' decorators. 112 of the
+118 appear in a decorator; the rest are read off the caller inside a handler
+(the `delete_system` family) or are reserved.
 
 ### Adding a permission
 
 1. Add the action to its module in `permissions.ts`.
 2. Use the key in a decorator.
 3. Re-run bootstrap (`npm run seed`, or the migrate job) so the row exists and
-   `SYSTEM_SUPER_ADMIN` is back-filled.
-4. Grant it to any other role that needs it, through the Roles page.
+   `SYSTEM_SUPER_ADMIN` is back-filled. On an **already initialized** instance
+   the seed does not stop at "nothing to do": it syncs the catalogue and
+   back-fills the missing grants, which is what makes `npm run seed` safe to
+   re-run and is the only way a running instance receives a new permission.
+   Signed-in users pick it up on their next request, with no re-login.
+4. Grant it to any other role that needs it, through the Roles page. The sync
+   deliberately back-fills `SYSTEM_SUPER_ADMIN` **only** — silently widening
+   `TENANT_ADMIN` or a hand-made role would be a privilege change nobody
+   asked for.
 
 Removing one means adding its module to `REMOVED_PERMISSION_MODULES`, which
 deletes the stale rows so they stop appearing in the Roles UI.
@@ -78,7 +85,7 @@ Exactly one:
 
 | Role | `isSystem` | `visibleToTenants` | Permissions |
 | --- | --- | --- | --- |
-| `SYSTEM_SUPER_ADMIN` | `true` | `false` | all 107 |
+| `SYSTEM_SUPER_ADMIN` | `true` | `false` | all 118 |
 | `TENANT_ADMIN` *(optional)* | `true` | `true` | 60 tenant-portal keys |
 
 This replaced an earlier trio — `SUPER_ADMIN`, `SYSTEM_USER` and
@@ -98,7 +105,7 @@ unreachable. The wizard offers to create `TENANT_ADMIN` for exactly this
 reason.
 
 ::: danger Never set visibleToTenants on SYSTEM_SUPER_ADMIN
-A tenant user assigned it would sign into the tenant portal holding all 107
+A tenant user assigned it would sign into the tenant portal holding all 118
 system-level permissions. Create a separate tenant-scoped role instead.
 :::
 
@@ -157,9 +164,9 @@ guarded.
 1. Re-check `systemUser.count() === 0`.
 2. Delete permissions for removed modules (and their grants explicitly — a
    legacy of `prisma db push` not reliably re-applying `ON DELETE CASCADE`).
-3. `createMany` all 107 permissions with `skipDuplicates`, then read back the
-   id map. One statement, not 107 round trips.
-4. Create `SYSTEM_SUPER_ADMIN` and `createMany` all 107 grants.
+3. `createMany` all 118 permissions with `skipDuplicates`, then read back the
+   id map. One statement, not 118 round trips.
+4. Create `SYSTEM_SUPER_ADMIN` and `createMany` all 118 grants.
 5. Optionally create `TENANT_ADMIN` with its 60.
 6. Create the administrator, username and email lowercased.
 7. Write `app.name`, `app.logo_path` (only if a logo was uploaded) and

@@ -4,25 +4,7 @@ import * as React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
-import {
-  ArrowLeftRight,
-  Building,
-  Building2,
-  Contact,
-  CreditCard,
-  KeyRound,
-  LayoutDashboard,
-  Mail,
-  MapPin,
-  Network,
-  SlidersHorizontal,
-  Percent,
-  Route,
-  ShieldCheck,
-  UserCog,
-  Users,
-  Wifi, Globe,
-} from "lucide-react";
+import { ArrowLeftRight, Building, Building2, Contact, CreditCard, Globe, KeyRound, LayoutDashboard, LayoutList, Mail, MapPin, Network, Percent, Route, ShieldCheck, SlidersHorizontal, UserCog, Users, Wifi } from "lucide-react";
 
 import { cn } from "@/lib/utils";
 
@@ -41,6 +23,8 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/system/dashboard/tenant-users", label: "Tenant Users", icon: UserCog, permission: "tenant-users:read", section: "Management" },
   { href: "/system/dashboard/tenant-business", label: "Tenant Business", icon: Building2, permission: "tenant-business:list", section: "Management" },
   { href: "/system/dashboard/tenant-business-domains", label: "Business Domains", icon: Globe, permission: "tenant-business-domains:list", section: "Management" },
+  { href: "/system/dashboard/api-keys", label: "API Keys", icon: KeyRound, permission: "api-keys:list", section: "Management" },
+  { href: "/system/dashboard/api-key-scope-templates", label: "API Key Scope Templates", icon: LayoutList, permission: "api-key-scope-templates:list", section: "Management" },
   { href: "/system/dashboard/tenant-mapped-business", label: "Tenant Mapped Business", icon: Network, permission: "tenant-mapped-business:list", section: "Management" },
   { href: "/system/dashboard/tenant-business-branches", label: "Business Branches", icon: Building, permission: "tenant-business-branches:list", section: "Management" },
   { href: "/system/dashboard/tenant-network-providers", label: "Network Providers", icon: Wifi, permission: "tenant-network-providers:list", section: "Management" },

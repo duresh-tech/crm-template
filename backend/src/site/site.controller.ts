@@ -8,6 +8,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { SkipDeviceHeader } from '../common/decorators/skip-device-header.decorator';
 import { SiteService } from './site.service';
 import { AllowedQueryDto } from './dto/site.dto';
+import { SkipApiKey } from '../common/decorators/skip-api-key.decorator';
 
 /**
  * Hostname questions, answered before anyone has signed in.
@@ -20,6 +21,10 @@ import { AllowedQueryDto } from './dto/site.dto';
  */
 @ApiTags('Public / Site')
 @Public()
+// `allowed` is called by Caddy, which issues a bare GET and cannot set
+// headers at all; `resolve` is called by the console's root page before the
+// gateway is necessarily in front of it.
+@SkipApiKey()
 @Controller('public/site')
 export class SiteController {
   constructor(

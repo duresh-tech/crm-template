@@ -14,6 +14,7 @@ import { Public } from '../common/decorators/public.decorator';
 import { UploadedFileLike } from '../storage/storage.service';
 import { SetupService } from './setup.service';
 import { InitializeSetupDto } from './dto/setup.dto';
+import { SkipApiKey } from '../common/decorators/skip-api-key.decorator';
 
 /**
  * First-run installer.
@@ -26,6 +27,10 @@ import { InitializeSetupDto } from './dto/setup.dto';
  * whoever registered first a super admin and stayed open forever.
  */
 @ApiTags('System / Setup')
+// Bootstrap: the instance has no database rows yet, so no key can
+// possibly exist. These routes close themselves permanently once a system
+// user does exist, which bounds the exposure to first-run.
+@SkipApiKey()
 @Controller('system/setup')
 export class SetupController {
   constructor(private readonly setupService: SetupService) {}
@@ -42,7 +47,14 @@ export class SetupController {
       'since answering it requires a successful query.',
   })
   @ApiOkResponse({
-    schema: { example: { initialized: false, appName: 'CRM Template', logoPath: null } },
+    schema: {
+      example: {
+        initialized: false,
+        appName: 'CRM Template',
+        logoPath: null,
+        consoleApiKey: null,
+      },
+    },
   })
   async status() {
     return this.setupService.status();
@@ -92,7 +104,7 @@ export class SetupController {
           email: 'jane@example.com',
         },
         roleKey: 'SYSTEM_SUPER_ADMIN',
-        permissionCount: 107,
+        permissionCount: 118,
         tenantRoleCreated: true,
       },
     },

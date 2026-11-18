@@ -7,6 +7,7 @@
 
 import { readStored, removeStored, writeStored } from "@/lib/storage";
 import { getApiUrl } from "@/lib/runtime-config";
+import { withConsoleKey } from "@/lib/console-key";
 
 
 const TENANT_ACCESS_TOKEN_KEY = "tenant.accessToken";
@@ -68,6 +69,12 @@ export async function tenantApi<T = unknown>(
     const csrfToken = getTenantCsrfToken();
     if (csrfToken) headers["x-csrf-token"] = csrfToken;
   }
+  // The console's own API key, issued by the setup wizard and read from
+  // GET /system/setup/status. Sent from here rather than injected by the
+  // gateway, so there is one mechanism in Docker and in `npm run dev` and a
+  // reissued key needs no rebuild. It names the calling APPLICATION; the
+  // Authorization header above is the identity.
+  await withConsoleKey(headers);
 
   const response = await fetch(`${getApiUrl()}${path}`, {
     method,
@@ -114,6 +121,7 @@ export async function uploadTenantAvatar(file: File): Promise<{ path: string }> 
   const headers: Record<string, string> = { "x-device-type": "website" };
   const token = getTenantAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  await withConsoleKey(headers);
 
   const response = await fetch(`${getApiUrl()}/tenant/account/avatar`, {
     method: "POST",
@@ -140,6 +148,7 @@ export async function uploadTenantBusinessLogo(file: File): Promise<{ path: stri
   const headers: Record<string, string> = { "x-device-type": "website" };
   const token = getTenantAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  await withConsoleKey(headers);
 
   const response = await fetch(`${getApiUrl()}/tenant/business/logo`, {
     method: "POST",
@@ -166,6 +175,7 @@ export async function uploadTenantFile(file: File): Promise<{ path: string; driv
   const headers: Record<string, string> = { "x-device-type": "website" };
   const token = getTenantAccessToken();
   if (token) headers.Authorization = `Bearer ${token}`;
+  await withConsoleKey(headers);
 
   const response = await fetch(`${getApiUrl()}/tenant/uploads`, {
     method: "POST",
@@ -190,11 +200,11 @@ async function tryTenantRefresh(): Promise<boolean> {
     if (!csrfToken) return false;
     const response = await fetch(`${getApiUrl()}/tenant/refresh`, {
       method: "POST",
-      headers: {
+      headers: await withConsoleKey({
         "Content-Type": "application/json",
         "x-device-type": "website",
         "x-csrf-token": csrfToken,
-      },
+      }),
       credentials: "include",
     });
     if (!response.ok) return false;

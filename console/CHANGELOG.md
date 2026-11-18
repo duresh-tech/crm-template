@@ -7,6 +7,59 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.0] - 2026-11-18
+
+### Added
+
+- **`src/lib/console-key.ts`**: the console sends its own `x-api-key`
+  on every call, read from `GET /system/setup/status` - the setup wizard
+  issues it. Nothing to configure, one mechanism in Docker and in
+  `npm run dev`, and a reissued key is picked up on the next page load
+  without a rebuild. It rides on the setup-status request the console
+  already makes, so it costs no extra round trip.
+- **`src/lib/setup-status.ts`**: the setup-status fetch, its cache and
+  its invalidation moved out of `use-setup-status.ts`, because the API
+  clients need the console key out of the same response and two caches
+  of one endpoint would mean two requests and two things to invalidate.
+  `invalidateSetupStatus()` after the wizard therefore also picks up
+  the key it just issued.
+- **`src/middleware.ts`**, the dev-mode stand-in for the nginx gateway:
+  it forwards `/api` and `/uploads` to `API_PROXY_TARGET`. This
+  **replaces the `next.config.ts` rewrites**, which is where Next
+  expects request-level proxying; production returns immediately, since
+  nginx owns those paths in the container.
+- **API Keys** (System -> API Keys) and **API Key Scope Templates**
+  (System -> API Key Scope Templates) pages, plus a business's own keys
+  under Settings -> API Keys.
+  - `ApiKeySecretDialog` **refuses to close** until the operator has
+    copied the key or confirmed they stored it, and it opens before the
+    list refreshes. This is the only moment the secret exists outside
+    the caller's memory, so a stray click on the overlay must not
+    discard it.
+  - `ApiKeyScopePicker` offers only the operator's **own** permissions
+    on the key form, since the server refuses to grant a scope the
+    issuer does not hold - the rest would just be options that fail on
+    save. Template buttons replace the selection and **say** how many
+    scopes they could not grant.
+  - The tenant form is **templates only**, no raw scope checkboxes: the
+    person issuing a key should be choosing "Billing export", not
+    assembling a bundle out of permission keys they have no reason to
+    understand. A template their role cannot fully grant renders
+    disabled with the reason, rather than vanishing.
+  - The console's own key is listed as *System Console*, so it is
+    recognisable before someone revokes the credential their own
+    session depends on.
+- **Business Domains** page (System -> Business Domains), and `/` is now
+  a client component that asks `public/site/resolve` which portal this
+  hostname serves, falling back to the system login. Only the database
+  knows which hostnames are tenant domains, so reading `Host`
+  server-side could not answer it.
+- `Label` accepts `required`, rendering a red asterisk. The asterisk is
+  `aria-hidden` and the control keeps its own `required` /
+  `aria-required`, so a screen reader announces the requirement from
+  the field rather than reading out "star".
+
+
 ## [1.6.0] - 2026-11-17
 
 ### Changed

@@ -176,6 +176,7 @@ model TenantBusiness {
   streets           TenantStreet[]
   customers         TenantCustomer[]
   domains           TenantBusinessDomain[]
+  apiKeys           ApiKey[]
 
   @@index([status])
   @@index([country])
@@ -635,4 +636,166 @@ model TenantCustomer {
   @@index([tenantPlaceId])
   @@index([tenantStreetId])
   @@map("tenant_customers")
+}
+
+// ------------------------------------------------------------------
+// API keys: machine credentials for external apps.
+//
+// A key authenticates the calling APPLICATION. On console routes the signed-in
+// user's RBAC is still what authorises the request; only app-facing routes
+// state scopes and are authorised by the key alone.
+// ------------------------------------------------------------------
+
+enum ApiKeyType {
+  LIVE
+  TEST
+}
+
+/// Deliberately no EXPIRED member: expiry is a function of expiresAt and the
+/// clock, so storing it too gives two sources of truth that drift. A key past
+/// its expiry with status=ACTIVE would be ambiguous. These three are the
+/// states a human sets on purpose.
+enum ApiKeyStatus {
+  ACTIVE
+  SUSPENDED
+  REVOKED
+}
+
+/// A machine credential for an external app.
+///
+/// tenantBusinessId set means a business key: it acts for that business and
+/// appears in its tenant portal. NULL means a platform-level key issued from
+/// the system console, which no tenant can see - every tenant query is scoped
+/// to a business id, and no business id matches NULL.
+///
+/// The secret is NOT stored. Only a SHA-256 hash is kept, alongside a public
+/// prefix used to find the row and the last four characters for display.
+/// SHA-256 rather than Argon2id on purpose: the secret is 32 bytes of CSPRNG
+/// output, so there is no low-entropy guess space for a slow KDF to protect,
+/// and hashing slowly on every request would hand an attacker a cheap way to
+/// exhaust the CPU by posting garbage keys. Human passwords elsewhere in this
+/// schema stay on Argon2id for exactly the opposite reason.
+model ApiKey {
+  id         String @id @db.Char(36) // UUIDv7
+  systemCode String @unique @db.VarChar(30)
+
+  /// The business this key acts for, or NULL for a platform-level key.
+  tenantBusinessId String? @db.Char(36)
+
+  title       String     @db.VarChar(150)
+  description String?    @db.VarChar(255)
+  keyType     ApiKeyType @default(TEST)
+
+  /// Public identifier, safe to display and log, ex. "crm_test_9f3a1c72".
+  /// Unique so verification is a single indexed lookup rather than a scan.
+  keyPrefix   String @unique @db.VarChar(64)
+  /// SHA-256 hex of the secret - 64 characters. Emptied on revoke.
+  secretHash  String @db.VarChar(64)
+  /// Last four characters of the secret, so a key is recognisable in a list
+  /// without holding anything that helps an attacker.
+  secretLast4 String @db.VarChar(8)
+
+  status        ApiKeyStatus @default(ACTIVE)
+  /// Null means no expiry. A bounded life is the safer default.
+  expiresAt     BigInt?
+  lastUsedAt    BigInt?
+  /// Wide enough for IPv6. Helps spot a leaked key being used elsewhere.
+  lastUsedIp    String?      @db.VarChar(45)
+  usageCount    BigInt       @default(0)
+  rotatedAt     BigInt?
+  revokedAt     BigInt?
+  revokedReason String?      @db.VarChar(255)
+
+  /// Audit: who created it. Separate from ownership above - a system admin
+  /// can mint a key that belongs to a tenant business.
+  createdBySystemUserId String? @db.Char(36)
+  createdByTenantUserId String? @db.Char(36)
+
+  createdAt BigInt
+  updatedAt BigInt
+  deletedAt BigInt?
+
+  tenantBusiness TenantBusiness? @relation(fields: [tenantBusinessId], references: [id])
+
+  scopes ApiKeyScope[]
+
+  @@index([status])
+  @@index([tenantBusinessId])
+  @@index([expiresAt])
+  @@map("api_keys")
+}
+
+/// What a key is allowed to do, as permission keys from the existing RBAC
+/// vocabulary (ex. "tenant-places:list").
+///
+/// A key is a SUBSET of its owner's authority, never an escalation: the
+/// issuer cannot grant a scope they do not hold, and the verifier intersects
+/// these scopes with the owner's CURRENT role permissions - so revoking a
+/// permission from a role immediately narrows every key that leaned on it.
+/// An empty scope list means the key can do nothing on a scoped route, which
+/// is a safer default than inheriting everything.
+model ApiKeyScope {
+  apiKeyId      String @db.Char(36)
+  permissionKey String @db.VarChar(100)
+  createdAt     BigInt
+
+  apiKey ApiKey @relation(fields: [apiKeyId], references: [id], onDelete: Cascade)
+
+  @@id([apiKeyId, permissionKey])
+  @@index([permissionKey])
+  @@map("api_key_scopes")
+}
+
+enum ApiKeyScopeTemplateStatus {
+  ACTIVE
+  INACTIVE
+  DELETED
+}
+
+/// A named bundle of scopes, so nobody has to assemble one from the whole
+/// permission catalogue.
+///
+/// Curated in the system console only. Tenants consume them but cannot create
+/// them, which is the point: it lets an operator offer "Reporting client" as a
+/// choice without also offering every permission in the system as a checkbox.
+///
+/// Applied as a COPY at creation time, not a live link: keys already issued
+/// keep their scopes, so editing a template never silently changes what an
+/// existing credential can do.
+model ApiKeyScopeTemplate {
+  id          String  @id @db.Char(36) // UUIDv7
+  systemCode  String  @unique @db.VarChar(30)
+  name        String  @unique @db.VarChar(150)
+  description String? @db.VarChar(255)
+
+  /// Offered in the tenant portal. A template without this is system-only,
+  /// which is how scopes a tenant must never hold stay out of reach.
+  isTenant Boolean @default(false)
+
+  /// Ordering in the picker; lower first. Ties fall back to name.
+  displayOrder Int @default(0)
+
+  status    ApiKeyScopeTemplateStatus @default(ACTIVE)
+  createdAt BigInt
+  updatedAt BigInt
+  deletedAt BigInt?
+
+  items ApiKeyScopeTemplateItem[]
+
+  @@index([status])
+  @@index([isTenant])
+  @@map("api_key_scope_templates")
+}
+
+/// The permission keys a template carries.
+model ApiKeyScopeTemplateItem {
+  templateId    String @db.Char(36)
+  permissionKey String @db.VarChar(100)
+  createdAt     BigInt
+
+  template ApiKeyScopeTemplate @relation(fields: [templateId], references: [id], onDelete: Cascade)
+
+  @@id([templateId, permissionKey])
+  @@index([permissionKey])
+  @@map("api_key_scope_template_items")
 }

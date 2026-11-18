@@ -23,7 +23,7 @@ the backend is down.
 | --- | --- |
 | `src/main.ts` | Bootstrap: helmet, cookies, CORS, URI versioning, static `/uploads`, Swagger |
 | `src/app.module.ts` | Module registry and the global guard chain |
-| `src/common/constants/permissions.ts` | The permission catalogue — 107 keys, 21 modules |
+| `src/common/constants/permissions.ts` | The permission catalogue — 118 keys, 23 modules |
 | `src/common/bootstrap/bootstrap.ts` | First-run bootstrap, shared by the wizard and the seed |
 | `src/common/guards/` | Throttle, device header, JWT, RBAC |
 | `src/config/env.validation.ts` | Boot-time env schema |
@@ -37,11 +37,11 @@ the backend is down.
 
 ### The guard chain
 
-Four global guards, registered in `app.module.ts`, and the order is
+Five global guards, registered in `app.module.ts`, and the order is
 load-bearing:
 
 ```
-ThrottlerGuard → DeviceHeaderGuard → JwtAuthGuard → PermissionsGuard
+DeviceAwareThrottlerGuard → DeviceHeaderGuard → ApiKeyGuard → JwtAuthGuard → PermissionsGuard
 ```
 
 Plus a global `ZodValidationPipe`.
@@ -52,7 +52,15 @@ one exemption, `@SkipDeviceHeader()`, for Caddy's on-demand TLS check, which
 issues a bare GET and cannot set headers. That is why health probes have to
 send it — see [Docker](./docker#health-checks).
 
-`@Public()` skips `JwtAuthGuard` only.
+`ApiKeyGuard` requires an API key on every request and sits **before** the
+session guards, so an unknown client is rejected without the cost of resolving
+a user and its role permissions. It fails closed, with four exemptions via
+`@SkipApiKey()` — see [API keys](./api-keys#exemptions).
+
+`@Public()` skips `JwtAuthGuard` only, and `@SkipApiKey()` skips `ApiKeyGuard`
+only. They are **different axes**: a console route needs both a key and a
+session, and confusing the two either locks out the console or opens every
+route.
 
 ### API versioning
 
@@ -110,15 +118,19 @@ A typical authenticated call:
 
 1. Browser sends `Authorization: Bearer <token>` and `x-device-type: website`
    to `http://localhost:4000/api/v1/...`.
-2. `ThrottlerGuard` checks the budget, `DeviceHeaderGuard` the header.
-3. `JwtAuthGuard` verifies the token; the JWT strategy re-reads the user's
+2. `DeviceAwareThrottlerGuard` checks the budget, `DeviceHeaderGuard` the
+   header.
+3. `ApiKeyGuard` resolves the `x-api-key` header to a key row — one indexed
+   lookup on its public prefix, then a constant-time hash comparison. In the
+   browser's case the console gateway added that header; the page never had it.
+4. `JwtAuthGuard` verifies the token; the JWT strategy re-reads the user's
    role and **re-resolves its permissions from the database**.
-4. `PermissionsGuard` compares them against the route's
+5. `PermissionsGuard` compares them against the route's
    `@RequirePermissions()`.
-5. `ZodValidationPipe` validates the body.
-6. The controller delegates to the service, which uses Prisma.
+6. `ZodValidationPipe` validates the body.
+7. The controller delegates to the service, which uses Prisma.
 
-Step 3 means a permission change takes effect on the next request, with no
+Step 4 means a permission change takes effect on the next request, with no
 re-login — at the cost of one join query per authenticated request. There is
 no caching.
 

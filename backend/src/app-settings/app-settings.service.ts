@@ -1,8 +1,14 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../prisma/prisma.service';
 import { StorageService } from '../storage/storage.service';
 import { newId, now } from '../common/utils/id.util';
+import { RESERVED_APP_SETTING_KEYS } from '../common/constants/permissions';
 import { listResponse, paginate } from '../common/dto/query.dto';
 import { CreateAppSettingDto, UpdateAppSettingDto, validateValueForDataType } from './dto/app-settings.dto';
 import { AppSettingListQueryDto } from './dto/app-settings-query.dto';
@@ -21,10 +27,27 @@ export class AppSettingsService {
     private readonly config: ConfigService,
   ) {}
 
+  /**
+   * Reserved rows are machine-written credentials, not settings.
+   *
+   * `console.api_key` holds the console's own live API key: listing it would
+   * put a credential on screen, and editing it through a text box would lock
+   * the console out of the API. It has no UI for exactly that reason.
+   */
+  private assertNotReserved(key: string) {
+    if (RESERVED_APP_SETTING_KEYS.includes(key)) {
+      throw new ForbiddenException(
+        `"${key}" is managed by the system and cannot be changed here.`,
+      );
+    }
+  }
+
   async findAll(query: AppSettingListQueryDto) {
     const { page, limit, search, status, dataType, sortBy, sortOrder } = query;
     const where = {
       status: status ? status : ({ not: 'DELETED' } as const),
+      // Machine-written credentials, not settings - see assertNotReserved().
+      key: { notIn: RESERVED_APP_SETTING_KEYS },
       ...(dataType ? { dataType } : {}),
       ...(search
         ? {
@@ -44,18 +67,22 @@ export class AppSettingsService {
   }
 
   async findOne(id: string) {
-    const setting = await this.prisma.appSetting.findFirst({ where: { id, status: { not: 'DELETED' } } });
+    const setting = await this.prisma.appSetting.findFirst({
+      where: { id, status: { not: 'DELETED' }, key: { notIn: RESERVED_APP_SETTING_KEYS } },
+    });
     if (!setting) throw new NotFoundException('App setting not found');
     return setting;
   }
 
   async findByKey(key: string) {
+    this.assertNotReserved(key);
     const setting = await this.prisma.appSetting.findFirst({ where: { key, status: { not: 'DELETED' } } });
     if (!setting) throw new NotFoundException('App setting not found');
     return setting;
   }
 
   async create(dto: CreateAppSettingDto) {
+    this.assertNotReserved(dto.key);
     const existing = await this.prisma.appSetting.findUnique({ where: { key: dto.key } });
     if (existing) throw new BadRequestException(`Key "${dto.key}" is already in use`);
 

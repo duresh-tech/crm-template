@@ -64,6 +64,22 @@ const baseSchema = z.object({
     .refine((v) => v === '' || v.length >= 16, 'EDGE_ASK_KEY must be at least 16 characters when set')
     .optional(),
 
+  // ---- Encryption at rest (docs/guide/configuration) ----
+  // AES-256 key for values that must come back out again: the console's API
+  // key, and encrypted settings later. OPTIONAL - when unset it is derived
+  // from JWT_ACCESS_SECRET via HKDF, so a fresh install needs no edit here
+  // before the setup wizard can run. Set it explicitly on anything
+  // long-lived: with the fallback, rotating JWT_ACCESS_SECRET makes every
+  // stored encrypted value unreadable. `openssl rand -hex 32`.
+  SETTINGS_ENCRYPTION_KEY: z
+    .string()
+    .trim()
+    .refine(
+      (v) => v === '' || /^[0-9a-fA-F]{64}$/.test(v),
+      'SETTINGS_ENCRYPTION_KEY must be exactly 64 hex characters (32 bytes) when set',
+    )
+    .optional(),
+
   // ---- CORS ----
   // Must be non-empty: main.ts turns an empty list into `origin: false`.
   CORS_ORIGINS: z

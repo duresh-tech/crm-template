@@ -5,7 +5,7 @@
 #
 # then open http://localhost:3000. On a new install the console redirects to
 # /setup, a first-run wizard that creates the SYSTEM_SUPER_ADMIN role with all
-# 102 permissions, the first administrator account and the branding. There are
+# 107 permissions, the first administrator account and the branding. There are
 # no default credentials.
 #
 # What runs (each stack keeps its own file, and can still run on its own):

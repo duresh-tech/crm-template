@@ -20,23 +20,28 @@ import { PrismaClient } from '@prisma/client';
 import * as argon2 from 'argon2';
 import {
   bootstrapInstance,
-  cleanupRemovedPermissions,
   isInitialized,
+  syncPermissionsAndGrants,
 } from '../src/common/bootstrap/bootstrap';
 
 const prisma = new PrismaClient();
 
 async function main() {
   if (await isInitialized(prisma)) {
-    // Still worth running: this prunes permissions for modules that were
-    // removed since the instance was first created.
-    const removed = await cleanupRemovedPermissions(prisma);
+    // Already set up, so there is no account to create - but the permission
+    // catalogue may have grown since. Sync it and back-fill the super-admin
+    // role, otherwise a permission added after setup never reaches this
+    // instance and every screen behind it 403s with nothing to explain why.
+    console.log('Instance already initialized - syncing the permission catalogue...');
+    const { removed, added, granted } = await syncPermissionsAndGrants(prisma);
+    console.log(`  - removed ${removed} legacy permission(s)`);
+    console.log(`  + added ${added} new permission(s)`);
+    console.log(`  + granted ${granted} permission(s) to SYSTEM_SUPER_ADMIN`);
     console.log(
-      `Instance already initialized - nothing to seed.${
-        removed > 0 ? ` Removed ${removed} legacy permission(s).` : ''
-      }`,
+      added === 0 && granted === 0
+        ? 'Nothing to change. To start over: drop the database volume, then re-run.'
+        : 'Done. Signed-in users pick this up on their next request - no re-login needed.',
     );
-    console.log('To start over: drop the database volume, then re-run.');
     return;
   }
 

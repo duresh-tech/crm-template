@@ -29,9 +29,9 @@ Neither `PermissionsGuard` nor `TenantPermissionsGuard` contains anything like
 
 This is the single most important thing to know about the system:
 
-- `SYSTEM_SUPER_ADMIN` works **only** because it physically holds all 102
+- `SYSTEM_SUPER_ADMIN` works **only** because it physically holds all 107
   `role_permissions` rows.
-- A role with 101 of them is short exactly one permission, and the UI will
+- A role with 106 of them is short exactly one permission, and the UI will
   quietly hide the corresponding action.
 - Adding a new permission to the catalogue does **not** grant it to the
   super-admin role retroactively. Re-running bootstrap back-fills it; an
@@ -44,7 +44,7 @@ be maintained.
 ## The catalogue
 
 `backend/src/common/constants/permissions.ts` is the single source of truth:
-20 modules, **102** keys of the form `${moduleName}:${action}`.
+21 modules, **107** keys of the form `${moduleName}:${action}`.
 
 ```ts
 { module: 'tenant-customers', label: 'Tenant Customers',
@@ -78,7 +78,7 @@ Exactly one:
 
 | Role | `isSystem` | `visibleToTenants` | Permissions |
 | --- | --- | --- | --- |
-| `SYSTEM_SUPER_ADMIN` | `true` | `false` | all 102 |
+| `SYSTEM_SUPER_ADMIN` | `true` | `false` | all 107 |
 | `TENANT_ADMIN` *(optional)* | `true` | `true` | 60 tenant-portal keys |
 
 This replaced an earlier trio — `SUPER_ADMIN`, `SYSTEM_USER` and
@@ -98,9 +98,24 @@ unreachable. The wizard offers to create `TENANT_ADMIN` for exactly this
 reason.
 
 ::: danger Never set visibleToTenants on SYSTEM_SUPER_ADMIN
-A tenant user assigned it would sign into the tenant portal holding all 102
+A tenant user assigned it would sign into the tenant portal holding all 107
 system-level permissions. Create a separate tenant-scoped role instead.
 :::
+
+## Two deliberate exceptions
+
+`tenant-business-domains` breaks two house rules on purpose, and both are
+worth knowing before someone "fixes" them:
+
+- **It hard-deletes**, where everything else soft-deletes. A soft-deleted row
+  would keep holding the unique hostname and block a legitimate re-claim.
+  `enabled` covers turning a domain off without losing the record.
+- **It has no tenant self-service twin**, where every other tenant-scoped
+  resource does. Claiming a hostname is a trust boundary: a tenant could
+  otherwise assert ownership of a name they do not control and have the edge
+  request a public certificate for it.
+
+See [Tenant domains](/guide/domains).
 
 ## System rows and `delete_system`
 
@@ -142,9 +157,9 @@ guarded.
 1. Re-check `systemUser.count() === 0`.
 2. Delete permissions for removed modules (and their grants explicitly — a
    legacy of `prisma db push` not reliably re-applying `ON DELETE CASCADE`).
-3. `createMany` all 102 permissions with `skipDuplicates`, then read back the
-   id map. One statement, not 102 round trips.
-4. Create `SYSTEM_SUPER_ADMIN` and `createMany` all 102 grants.
+3. `createMany` all 107 permissions with `skipDuplicates`, then read back the
+   id map. One statement, not 107 round trips.
+4. Create `SYSTEM_SUPER_ADMIN` and `createMany` all 107 grants.
 5. Optionally create `TENANT_ADMIN` with its 60.
 6. Create the administrator, username and email lowercased.
 7. Write `app.name`, `app.logo_path` (only if a logo was uploaded) and

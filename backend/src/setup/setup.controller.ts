@@ -92,7 +92,7 @@ export class SetupController {
           email: 'jane@example.com',
         },
         roleKey: 'SYSTEM_SUPER_ADMIN',
-        permissionCount: 102,
+        permissionCount: 107,
         tenantRoleCreated: true,
       },
     },

@@ -51,6 +51,19 @@ const baseSchema = z.object({
   // block in main.ts for why this is a count and not `true` or an IP list.
   TRUST_PROXY: z.string().trim().optional(),
 
+  // ---- Domains and the edge (docs/guide/domains) ----
+  // Hostnames of the SYSTEM console, comma separated, no port. Read once at
+  // startup, so a change needs --force-recreate rather than a restart.
+  SYSTEM_PORTAL_HOSTS: z.string().trim().optional(),
+  // Shared secret the edge sends with its on-demand TLS check. Empty accepts
+  // the ask unauthenticated, which is fine locally because the console
+  // gateway 404s that path publicly.
+  EDGE_ASK_KEY: z
+    .string()
+    .trim()
+    .refine((v) => v === '' || v.length >= 16, 'EDGE_ASK_KEY must be at least 16 characters when set')
+    .optional(),
+
   // ---- CORS ----
   // Must be non-empty: main.ts turns an empty list into `origin: false`.
   CORS_ORIGINS: z

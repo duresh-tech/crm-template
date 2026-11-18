@@ -113,7 +113,7 @@ export async function cleanupRemovedPermissions(db: PrismaLike): Promise<number>
 
 /**
  * Insert any missing permissions and return a key -> id map of all of them.
- * One createMany instead of 102 sequential upserts.
+ * One createMany instead of 107 sequential upserts.
  */
 export async function syncPermissions(db: PrismaLike): Promise<Map<string, string>> {
   const timestamp = now();
@@ -138,6 +138,62 @@ export async function syncPermissions(db: PrismaLike): Promise<Map<string, strin
     select: { id: true, permissionKey: true },
   });
   return new Map(rows.map((r) => [r.permissionKey, r.id]));
+}
+
+/**
+ * Bring an ALREADY-INITIALIZED instance up to date with the catalogue.
+ *
+ * `bootstrapInstance` only runs on a fresh database, so without this a
+ * permission added after setup would never reach a running install: the rows
+ * would be missing, SYSTEM_SUPER_ADMIN would not hold them, and every screen
+ * behind a new key would 403 with nothing in the logs to explain it.
+ *
+ * Idempotent, so `npm run seed` doubles as a "sync permissions" command.
+ */
+export async function syncPermissionsAndGrants(db: PrismaLike): Promise<{
+  removed: number;
+  added: number;
+  granted: number;
+}> {
+  const removed = await cleanupRemovedPermissions(db);
+
+  const before = await db.permission.count();
+  const keyToId = await syncPermissions(db);
+  const added = (await db.permission.count()) - before;
+
+  // Back-fill the super-admin role. Without this the rows exist but nobody
+  // holds them, which looks identical from the UI.
+  const role = await db.role.findUnique({
+    where: { roleKey: SYSTEM_SUPER_ADMIN_ROLE_KEY },
+    select: { id: true },
+  });
+
+  let granted = 0;
+  if (role) {
+    const held = new Set(
+      (
+        await db.rolePermission.findMany({
+          where: { roleId: role.id },
+          select: { permissionId: true },
+        })
+      ).map((row) => row.permissionId),
+    );
+    const missing = [...keyToId.values()].filter((id) => !held.has(id));
+    if (missing.length > 0) {
+      const timestamp = now();
+      await db.rolePermission.createMany({
+        data: missing.map((permissionId) => ({
+          roleId: role.id,
+          permissionId,
+          createdAt: timestamp,
+        })),
+        skipDuplicates: true,
+      });
+      granted = missing.length;
+    }
+  }
+
+  return { removed, added, granted };
 }
 
 /** Create a role and grant it the given permissions. */

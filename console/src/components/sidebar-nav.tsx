@@ -21,7 +21,7 @@ import {
   ShieldCheck,
   UserCog,
   Users,
-  Wifi,
+  Wifi, Globe,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -40,6 +40,7 @@ export const NAV_ITEMS: NavItem[] = [
   { href: "/system/dashboard/users", label: "System Users", icon: Users, permission: "system-users:read", section: "Management" },
   { href: "/system/dashboard/tenant-users", label: "Tenant Users", icon: UserCog, permission: "tenant-users:read", section: "Management" },
   { href: "/system/dashboard/tenant-business", label: "Tenant Business", icon: Building2, permission: "tenant-business:list", section: "Management" },
+  { href: "/system/dashboard/tenant-business-domains", label: "Business Domains", icon: Globe, permission: "tenant-business-domains:list", section: "Management" },
   { href: "/system/dashboard/tenant-mapped-business", label: "Tenant Mapped Business", icon: Network, permission: "tenant-mapped-business:list", section: "Management" },
   { href: "/system/dashboard/tenant-business-branches", label: "Business Branches", icon: Building, permission: "tenant-business-branches:list", section: "Management" },
   { href: "/system/dashboard/tenant-network-providers", label: "Network Providers", icon: Wifi, permission: "tenant-network-providers:list", section: "Management" },

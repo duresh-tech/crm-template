@@ -175,11 +175,47 @@ model TenantBusiness {
   places            TenantPlace[]
   streets           TenantStreet[]
   customers         TenantCustomer[]
+  domains           TenantBusinessDomain[]
 
   @@index([status])
   @@index([country])
   @@index([isParentBusiness])
   @@map("tenant_business")
+}
+
+/// A hostname a tenant business's portal is served on. The Caddy edge gets an
+/// HTTPS certificate for each on its first visit, after asking the API whether
+/// the hostname is one we serve (see src/site/).
+///
+/// Deliberately HARD-deleted, unlike every other model here, and deliberately
+/// system-admin-only with no tenant self-service twin:
+///
+///   - A soft-deleted row would keep holding the unique hostname and block a
+///     legitimate re-claim. `enabled` already covers turning one off without
+///     losing it.
+///   - Letting a tenant add hostnames would let them assert ownership of a
+///     name they do not control and have the edge request a certificate for
+///     it, so claiming a hostname stays a system-admin action.
+model TenantBusinessDomain {
+  id               String  @id @db.Char(36) // UUIDv7
+  tenantBusinessId String  @db.Char(36)
+  /// Lowercase, no scheme, port or path - normalized on write AND on lookup
+  /// by normalizeHost() in src/site/site.service.ts. Plain VarChar rather
+  /// than citext: that would need the Postgres extension plus Prisma's
+  /// postgresqlExtensions preview flag, for no behavioural gain once every
+  /// read lowercases first.
+  hostname         String  @unique @db.VarChar(253)
+  /// Turns a domain off without losing it. A disabled domain stops getting
+  /// certificates renewed and stops resolving to its business.
+  enabled          Boolean @default(true)
+  createdBySystemUserId String? @db.Char(36)
+  createdAt        BigInt
+  updatedAt        BigInt
+
+  tenantBusiness TenantBusiness @relation(fields: [tenantBusinessId], references: [id])
+
+  @@index([tenantBusinessId])
+  @@map("tenant_business_domains")
 }
 
 enum TaxCalculationType {

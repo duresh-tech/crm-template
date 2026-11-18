@@ -45,6 +45,10 @@ export const PERMISSION_MODULES: PermissionModule[] = [
   { module: 'tenant-network-providers', label: 'Tenant Network Providers', actions: ['create', 'view', 'update', 'delete', 'list', 'restore'] },
   { module: 'tenant-mail-config', label: 'Tenant Mail Config', actions: ['create', 'view', 'update', 'delete', 'list', 'test'] },
   { module: 'app-settings', label: 'App Settings', actions: ['create', 'view', 'update', 'delete', 'list', 'restore'] },
+  // System-admin only, with no tenant self-service twin: claiming a hostname
+  // is a trust boundary - a tenant could otherwise assert ownership of a name
+  // they do not control and have the edge request a certificate for it.
+  { module: 'tenant-business-domains', label: 'Tenant Business Domains', actions: ['create', 'view', 'update', 'delete', 'list'] },
   { module: 'uploads', label: 'Uploads', actions: ['create'] },
 ];
 

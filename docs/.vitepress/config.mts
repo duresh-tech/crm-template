@@ -38,6 +38,7 @@ export default defineConfig({
             { text: 'Setup wizard', link: '/guide/setup-wizard' },
             { text: 'Configuration (.env)', link: '/guide/configuration' },
             { text: 'Docker', link: '/guide/docker' },
+            { text: 'Tenant domains', link: '/guide/domains' },
             { text: 'Database & migrations', link: '/guide/database' },
             { text: 'Architecture', link: '/guide/architecture' },
             { text: 'Security', link: '/guide/security' },

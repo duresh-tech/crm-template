@@ -28,6 +28,7 @@ import { AppSettingsModule } from './app-settings/app-settings.module';
 import { DashboardModule } from './dashboard/dashboard.module';
 import { HealthModule } from './health/health.module';
 import { SetupModule } from './setup/setup.module';
+import { SiteModule } from './site/site.module';
 import { TenantDashboardModule } from './tenant-dashboard/tenant-dashboard.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { TenantUploadsModule } from './tenant-uploads/tenant-uploads.module';
@@ -74,6 +75,7 @@ import { DeviceAwareThrottlerGuard } from './common/guards/device-aware-throttle
     DashboardModule,
     HealthModule,
     SetupModule,
+    SiteModule,
     TenantDashboardModule,
     UploadsModule,
     TenantUploadsModule,

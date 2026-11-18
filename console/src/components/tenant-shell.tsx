@@ -40,11 +40,18 @@ import { useSidebarCollapsed } from "@/hooks/use-sidebar-collapsed";
 import { cn } from "@/lib/utils";
 import { useAppSettings } from "@/hooks/use-app-settings";
 
+/**
+ * Deliberately sectionless, unlike the system console's rail.
+ *
+ * Sections there collapse, which is what makes 23 pages findable. Four links
+ * do not need finding: three collapsible headers over four items would be
+ * more chrome than navigation. Items with no `section` render ungrouped.
+ */
 const TENANT_NAV_ITEMS: NavItem[] = [
-  { href: "/tenant/dashboard", label: "Dashboard", icon: LayoutDashboard, permission: "tenant-dashboard:view", section: "Main" },
-  { href: "/tenant/users", label: "Users", icon: Users, permission: "tenant-users:read", section: "Management" },
-  { href: "/tenant/customers", label: "Customers", icon: Contact, permission: "tenant-customers:view", section: "Management" },
-  { href: "/tenant/settings/user-account", label: "Settings", icon: Settings, permission: "tenant-account:view", section: "Settings" },
+  { href: "/tenant/dashboard", label: "Dashboard", icon: LayoutDashboard, permission: "tenant-dashboard:view" },
+  { href: "/tenant/users", label: "Users", icon: Users, permission: "tenant-users:read" },
+  { href: "/tenant/customers", label: "Customers", icon: Contact, permission: "tenant-customers:view" },
+  { href: "/tenant/settings/user-account", label: "Settings", icon: Settings, permission: "tenant-account:view" },
 ];
 
 function Brand({
@@ -141,7 +148,7 @@ function TenantShellInner({ children }: { children: React.ReactNode }) {
         >
           <Brand iconOnly={collapsed} />
         </div>
-        <div className="flex-1 overflow-y-auto py-4">
+        <div className="flex-1 overflow-x-hidden overflow-y-auto py-4">
           <SidebarNav
             hasPermission={hasPermission}
             instanceId="tenant-desktop"

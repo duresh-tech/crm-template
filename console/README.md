@@ -125,7 +125,8 @@ disable the delete action in the UI, matching backend behavior.
 | `src/components/resource-table.tsx` | Presentational table + pagination + toolbar/actions slots |
 | `src/components/row-actions-menu.tsx` | Collapses per-row actions into a single "..." dropdown |
 | `src/components/confirm-dialog.tsx` | Shared delete-confirmation modal |
-| `src/components/sidebar-nav.tsx` | Permission-filtered system dashboard nav |
+| `src/components/sidebar-nav.tsx` | Permission-filtered system dashboard nav, grouped into collapsible sections |
+| `src/hooks/use-sidebar-sections.ts` | Which nav sections are expanded, remembered per browser |
 | `src/components/tenant-shell.tsx` / `tenant-settings-nav.tsx` | Tenant portal shell and settings sub-nav |
 | `src/components/ui/combobox.tsx` | Searchable Popover+Command select, used for business/tenant-user/role pickers |
 | `src/components/location-picker-panel.tsx` / `location-picker/leaflet-map.tsx` | OpenStreetMap/Leaflet location picker (Places, Streets) |

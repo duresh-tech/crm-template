@@ -7,6 +7,47 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [1.7.1] - 2026-11-18
+
+### Changed
+
+- **The system rail's sections collapse.** 17 of 20 entries sat in one
+  `Management` section, so the rail scrolled and nothing was findable
+  at a glance. They are now seven sections - Main, Tenants, Operations,
+  Finance, Access, System - none holding more than five entries.
+- **`src/hooks/use-sidebar-sections.ts`**: which sections are open,
+  remembered per browser through `readStored`/`writeStored`. It renders
+  the default on the server and on first paint and adopts storage in an
+  effect, like `use-sidebar-collapsed.ts`, because reading storage
+  during render breaks hydration. The section holding the current page
+  is unioned in at render time rather than written, so collapsing a
+  section and navigating into it cannot hide where you are.
+- Sections are built by grouping the permission-filtered list, instead
+  of emitting a header whenever `section` changed. The old rule tied a
+  header to the first surviving entry, so a section whose every page
+  was denied could still render its header.
+- The icon rail and the mobile strip stay flat: neither has room for a
+  disclosure control. The rail keeps a rule between sections.
+- `src/components/tenant-shell.tsx`: the tenant rail is now
+  sectionless. Three collapsible headers over four links is more chrome
+  than navigation; sections exist to make 23 pages findable.
+- `nav-breadcrumb.tsx` names the section, so the trail reads
+  `System Console > Operations > Places` instead of jumping from the
+  console straight to a leaf.
+
+### Fixed
+
+- **The sidebar scrolled sideways** and clipped "Income & Expense
+  Categorie...". Its container set `overflow-y` only, and CSS computes
+  the other axis to `auto` when one axis is not `visible`, so nowrap
+  labels overflowed into a horizontal scrollbar. Labels truncate now,
+  and keep their full text in a `title`.
+- **Two nav entries could be active at once.** The match was
+  `pathname.startsWith(item.href)`, so opening Business Branches also
+  lit Tenant Business, whose href is a prefix of it. It is now the
+  longest href matching whole path segments - which also decides which
+  section opens itself, so the bug would have shown up twice over.
+
 ## [1.7.0] - 2026-11-18
 
 ### Added

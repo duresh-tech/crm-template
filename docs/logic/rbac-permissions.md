@@ -149,9 +149,11 @@ const canCreate = hasPermission('app-settings:create');
 ```
 
 `NAV_ITEMS` in `src/components/sidebar-nav.tsx` carries a `permission` per
-entry and is filtered through the same function, so a section disappears
-entirely rather than rendering a page that would 403. The same array feeds the
-command palette and the breadcrumbs.
+entry and is filtered through the same function, so an entry disappears
+entirely rather than rendering a page that would 403. Entries are grouped into
+collapsible sections *after* that filter, so a section whose every page is
+denied takes its own header with it. The same array feeds the command palette
+and the breadcrumbs.
 
 This **mirrors** the backend; it does not replace it. The API is the only
 authority — hiding a button is a courtesy, and every route is independently

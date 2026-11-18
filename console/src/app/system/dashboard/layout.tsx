@@ -136,7 +136,10 @@ function DashboardLayoutInner({ children }: { children: React.ReactNode }) {
         >
           <Brand iconOnly={collapsed} />
         </div>
-        <div className="flex-1 overflow-y-auto py-4">
+        {/* overflow-x-hidden is load-bearing: setting only one axis makes the
+            other compute to `auto`, so nowrap labels gave the rail a
+            horizontal scrollbar. They truncate now instead. */}
+        <div className="flex-1 overflow-x-hidden overflow-y-auto py-4">
           <SidebarNav
             hasPermission={hasPermission}
             instanceId="desktop"

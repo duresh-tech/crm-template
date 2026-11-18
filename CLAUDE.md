@@ -101,8 +101,11 @@ bundle, which would pin a built image to one API URL.
   committed `.example` templates. `POSTGRES_DB` is the single source of the
   database name — the api stack composes `DATABASE_URL` from it.
 - Health probes **must** send `x-device-type: website`. `DeviceHeaderGuard` is
-  global with no bypass, so a probe without it gets a 400 and the service
-  looks permanently unhealthy.
+  global and has exactly ONE bypass, `@SkipDeviceHeader()`, for Caddy's
+  on-demand TLS check (which issues a bare GET and cannot set headers).
+  Everything else sends the header, or it gets a 400 and the service looks
+  permanently unhealthy. Do not widen that bypass, and never put it on a
+  controller class.
 - `backend/Dockerfile` keeps `prisma` as a runtime dependency (needed by
   `migrate deploy` after `npm ci --omit=dev`), and creates and `chown`s the
   upload directories **before** dropping to `node` — Docker seeds a named

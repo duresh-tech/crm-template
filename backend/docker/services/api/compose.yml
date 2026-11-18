@@ -74,20 +74,28 @@ services:
       - /tmp
     # Long enough for in-flight requests to finish after SIGTERM.
     stop_grace_period: 30s
-    ports:
-      # Must stay published: the browser talks to the API directly.
-      # API_HTTP_BIND=127.0.0.1 when a reverse proxy fronts it in production -
-      # Docker's published ports bypass a host firewall such as UFW.
-      - '${API_HTTP_BIND:-0.0.0.0}:${API_HTTP_PORT:-4000}:4000'
+    # NO published port. The console gateway proxies /api and /uploads to
+    # this service over crm-app, and that gateway is the single public entry
+    # point - for browsers and for native mobile apps alike
+    # (docs/guide/mobile-clients.md). The OpenAPI spec is served from a
+    # permission-gated route inside the portal rather than an open /docs.
+    #
+    # For host-native development run the API on the host instead
+    # (cd backend && npm run dev), which binds 4000 directly.
     healthcheck:
-      # The header is required: DeviceHeaderGuard is a global guard with no
-      # bypass, so a probe without x-device-type gets a 400. Node 22 has
-      # global fetch, so nothing extra is installed in the image.
+      # The header is required: DeviceHeaderGuard is global, and its one
+      # bypass exists only for Caddy's TLS check - a probe without
+      # x-device-type gets a 400. Node 22 has global fetch, so nothing extra
+      # is installed in the image.
+      #
+      # $$ escapes the $ so compose leaves the JS template literal alone.
+      # Unescaped, compose expands ${v} to "" and the probe silently hits
+      # /api/v/system/health - a healthcheck that can never pass.
       test:
         - CMD
         - node
         - -e
-        - "const v=process.env.API_VERSION||'1';fetch(`http://127.0.0.1:4000/api/v${v}/system/health`,{headers:{'x-device-type':'website'}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        - "const v=process.env.API_VERSION||'1';fetch(`http://127.0.0.1:4000/api/v$${v}/system/health`,{headers:{'x-device-type':'website'}}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
       interval: 15s
       timeout: 5s
       start_period: 40s

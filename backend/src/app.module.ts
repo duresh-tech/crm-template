@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD, APP_PIPE } from '@nestjs/core';
 import { ConfigModule, ConfigService } from '@nestjs/config';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
 import { ZodValidationPipe } from 'nestjs-zod';
 import { validateEnv } from './config/env.validation';
 import { PrismaModule } from './prisma/prisma.module';
@@ -34,6 +34,7 @@ import { TenantUploadsModule } from './tenant-uploads/tenant-uploads.module';
 import { JwtAuthGuard } from './common/guards/jwt-auth.guard';
 import { PermissionsGuard } from './common/guards/permissions.guard';
 import { DeviceHeaderGuard } from './common/guards/device-header.guard';
+import { DeviceAwareThrottlerGuard } from './common/guards/device-aware-throttler.guard';
 
 @Module({
   imports: [
@@ -78,8 +79,12 @@ import { DeviceHeaderGuard } from './common/guards/device-header.guard';
     TenantUploadsModule,
   ],
   providers: [
-    // Order matters: throttle -> device header -> JWT -> RBAC
-    { provide: APP_GUARD, useClass: ThrottlerGuard },
+    // Order matters: throttle -> device header -> JWT -> RBAC.
+    // The throttler is device-aware (app device types get a larger budget,
+    // because carrier NAT shares one IP between many users) and therefore
+    // reads the x-device-type header itself - it runs before the guard that
+    // validates it.
+    { provide: APP_GUARD, useClass: DeviceAwareThrottlerGuard },
     { provide: APP_GUARD, useClass: DeviceHeaderGuard },
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: PermissionsGuard },

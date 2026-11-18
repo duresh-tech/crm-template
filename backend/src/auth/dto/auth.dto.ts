@@ -41,4 +41,16 @@ export const SystemAccountSchema = z.object({
     .regex(/[0-9]/, 'Password must contain a digit'),
 });
 
+/**
+ * Refresh / logout body.
+ *
+ * Browsers send nothing here: the refresh token travels in the httpOnly
+ * cookie. Native apps have no cookie jar, so they post the token they were
+ * given at login instead (docs/guide/mobile-clients).
+ */
+const RefreshSchema = z.object({
+  refreshToken: z.string().min(1).max(512).optional(),
+});
+
 export class LoginDto extends createZodDto(LoginSchema) {}
+export class RefreshDto extends createZodDto(RefreshSchema) {}

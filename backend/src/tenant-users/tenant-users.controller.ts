@@ -27,9 +27,12 @@ import {
 import { RequirePermissions } from '../common/decorators/permissions.decorator';
 import { ListQueryDto } from '../common/dto/query.dto';
 import { TenantAuthService } from '../tenant-auth/tenant-auth.service';
-import { TENANT_CSRF_COOKIE } from '../common/guards/tenant-csrf.guard';
+import {
+  TENANT_CSRF_COOKIE,
+  TENANT_REFRESH_COOKIE,
+} from '../common/guards/tenant-csrf.guard';
+import { isAppDevice } from '../common/guards/device-header.guard';
 
-const TENANT_REFRESH_COOKIE = 'tenant_refresh_token';
 
 const TENANT_USER_EXAMPLE = {
   id: '019f357c-d489-74a9-8490-1f82e745b199',
@@ -170,7 +173,17 @@ export class TenantUsersController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.tenantAuthService.loginAs(id, (req as any).deviceType);
+    const deviceType = (req as any).deviceType;
+    const result = await this.tenantAuthService.loginAs(id, deviceType);
+
+    // Device-aware like the ordinary tenant login: an app has no cookie jar,
+    // so hand it the refresh token directly. Without this a system-admin app
+    // would receive cookies it cannot use and no token at all.
+    if (isAppDevice(deviceType)) {
+      const { csrfToken, ...appBody } = result;
+      return appBody;
+    }
+
     const secure = this.config.get('COOKIE_SECURE') === 'true';
     res.cookie(TENANT_REFRESH_COOKIE, result.refreshToken, {
       httpOnly: true,

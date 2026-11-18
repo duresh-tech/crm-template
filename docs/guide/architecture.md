@@ -47,9 +47,10 @@ ThrottlerGuard → DeviceHeaderGuard → JwtAuthGuard → PermissionsGuard
 Plus a global `ZodValidationPipe`.
 
 `DeviceHeaderGuard` requires `x-device-type: website | androidApp | iosApp |
-desktopApp` on **every** request, with no `@Public()`-style exemption. That is
-why health probes have to send it — see
-[Docker](./docker#health-checks).
+desktopApp` on **every** request — native mobile apps included. It has exactly
+one exemption, `@SkipDeviceHeader()`, for Caddy's on-demand TLS check, which
+issues a bare GET and cannot set headers. That is why health probes have to
+send it — see [Docker](./docker#health-checks).
 
 `@Public()` skips `JwtAuthGuard` only.
 

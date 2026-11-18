@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 
 export const CSRF_COOKIE = 'csrf_token';
+export const REFRESH_COOKIE = 'refresh_token';
 export const CSRF_HEADER = 'x-csrf-token';
 
 /**
@@ -18,6 +19,16 @@ export const CSRF_HEADER = 'x-csrf-token';
 export class CsrfGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest();
+
+    // Cookie-based clients only. A native app authenticates with a refresh
+    // token in the request body and sets no cookies, so there is nothing for
+    // a cross-site request to ride and CSRF does not apply.
+    //
+    // Keyed on the refresh COOKIE being present, never on `x-device-type`:
+    // that header is client-supplied, so branching a security control on it
+    // would let anything that can set a header opt out of CSRF.
+    if (!request.cookies?.[REFRESH_COOKIE]) return true;
+
     const cookieToken = request.cookies?.[CSRF_COOKIE];
     const headerToken = request.headers[CSRF_HEADER];
     if (!cookieToken || !headerToken || cookieToken !== headerToken) {

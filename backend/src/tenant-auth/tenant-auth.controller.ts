@@ -15,16 +15,20 @@ import { ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { TenantAuthService } from './tenant-auth.service';
-import { TenantLoginDto } from './dto/tenant-auth.dto';
+import { TenantLoginDto, TenantRefreshDto } from './dto/tenant-auth.dto';
 import { Public } from '../common/decorators/public.decorator';
 import {
   CurrentTenantUser,
   TenantAuthUser,
 } from '../common/decorators/current-tenant-user.decorator';
 import { TenantJwtAuthGuard } from '../common/guards/tenant-jwt-auth.guard';
-import { TenantCsrfGuard, TENANT_CSRF_COOKIE } from '../common/guards/tenant-csrf.guard';
+import {
+  TenantCsrfGuard,
+  TENANT_CSRF_COOKIE,
+  TENANT_REFRESH_COOKIE,
+} from '../common/guards/tenant-csrf.guard';
+import { isAppDevice } from '../common/guards/device-header.guard';
 
-const TENANT_REFRESH_COOKIE = 'tenant_refresh_token';
 
 const SANITIZED_TENANT_USER_EXAMPLE = {
   id: '019f37c9-c7d3-71df-8718-0c4e34a03426',
@@ -93,9 +97,17 @@ export class TenantAuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.tenantAuthService.login(dto, (req as any).deviceType);
-    this.setAuthCookies(res, result.refreshToken, result.csrfToken);
-    const { refreshToken, ...body } = result;
+    const deviceType = (req as any).deviceType;
+    const result = await this.tenantAuthService.login(dto, deviceType);
+    const { refreshToken, csrfToken, ...body } = result;
+
+    // Native apps have no cookie jar and no CSRF exposure, so they get the
+    // refresh token in the body and store it in Keychain / Keystore. Browsers
+    // keep the httpOnly cookie, which keeps the long-lived token unreadable
+    // to scripts. docs/guide/mobile-clients.
+    if (isAppDevice(deviceType)) return { ...body, refreshToken };
+
+    this.setAuthCookies(res, refreshToken, csrfToken);
     return body;
   }
 
@@ -106,9 +118,11 @@ export class TenantAuthController {
   @ApiOperation({
     summary: 'Rotate tenant tokens',
     description:
-      'Exchanges the httpOnly tenant_refresh_token cookie for a new ' +
-      'access/refresh pair (rotation). Requires the x-csrf-token header ' +
-      'matching the tenant_csrf_token cookie.',
+      'Rotates the refresh token. Browsers send the httpOnly ' +
+      'tenant_refresh_token cookie and must include the x-csrf-token header ' +
+      'matching the tenant_csrf_token cookie; native apps post ' +
+      '{ refreshToken } in the body, where no cookie exists for CSRF to ' +
+      'apply to, and receive the new refresh token in the response body.',
   })
   @ApiResponse({
     status: 200,
@@ -117,12 +131,26 @@ export class TenantAuthController {
   })
   @ApiResponse({ status: 401, description: 'Refresh token invalid/revoked.' })
   async refresh(
+    @Body() dto: TenantRefreshDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const token = req.cookies?.[TENANT_REFRESH_COOKIE];
-    if (!token) throw new UnauthorizedException('No refresh token cookie');
+    // Respond the same way the caller authenticated. Driven by where the
+    // token actually came from, NOT by x-device-type: that header is
+    // client-supplied, and the CSRF guard keys off the cookie for the same
+    // reason.
+    const cookieToken = req.cookies?.[TENANT_REFRESH_COOKIE];
+    const token = cookieToken ?? dto?.refreshToken;
+    if (!token) {
+      throw new UnauthorizedException(
+        'No refresh token: send the tenant_refresh_token cookie, or refreshToken in the body',
+      );
+    }
+
     const tokens = await this.tenantAuthService.refresh(token, (req as any).deviceType);
+
+    if (!cookieToken) return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
+
     this.setAuthCookies(res, tokens.refreshToken, tokens.csrfToken);
     return { accessToken: tokens.accessToken };
   }
@@ -144,10 +172,15 @@ export class TenantAuthController {
   })
   async logout(
     @CurrentTenantUser() user: TenantAuthUser,
+    @Body() dto: TenantRefreshDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.tenantAuthService.logout(user.id, req.cookies?.[TENANT_REFRESH_COOKIE]);
+    const cookieToken = req.cookies?.[TENANT_REFRESH_COOKIE];
+    await this.tenantAuthService.logout(user.id, cookieToken ?? dto?.refreshToken);
+
+    // Clearing cookies an app never had is harmless, so this stays
+    // unconditional rather than branching on the device type.
     res.clearCookie(TENANT_REFRESH_COOKIE, { path: '/api/v1/tenant' });
     res.clearCookie(TENANT_CSRF_COOKIE, { path: '/' });
     return { success: true };

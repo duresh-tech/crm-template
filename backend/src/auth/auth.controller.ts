@@ -20,15 +20,19 @@ import {
 import { Throttle } from '@nestjs/throttler';
 import { Request, Response } from 'express';
 import { AuthService } from './auth.service';
-import { LoginDto } from './dto/auth.dto';
+import { LoginDto, RefreshDto } from './dto/auth.dto';
 import { Public } from '../common/decorators/public.decorator';
 import {
   AuthUser,
   CurrentUser,
 } from '../common/decorators/current-user.decorator';
-import { CsrfGuard, CSRF_COOKIE } from '../common/guards/csrf.guard';
+import {
+  CsrfGuard,
+  CSRF_COOKIE,
+  REFRESH_COOKIE,
+} from '../common/guards/csrf.guard';
+import { isAppDevice } from '../common/guards/device-header.guard';
 
-const REFRESH_COOKIE = 'refresh_token';
 
 const SANITIZED_USER_EXAMPLE = {
   id: '019f354f-2515-76e3-abc2-1ea12b1aba6e',
@@ -81,8 +85,10 @@ export class AuthController {
     summary: 'System user login',
     description:
       'Authenticates a system user with username (or email) + password. ' +
-      'Returns a JWT access token in the body; the refresh token and CSRF ' +
-      'token are set as cookies. On success the client should redirect to ' +
+      'Returns a JWT access token in the body. For x-device-type=website the ' +
+      'refresh and CSRF tokens are set as cookies; for androidApp, iosApp or ' +
+      'desktopApp the refresh token is returned in the body instead and no ' +
+      'cookies are set. On success a browser client should redirect to ' +
       '`/system/dashboard`.',
   })
   @ApiResponse({
@@ -97,9 +103,17 @@ export class AuthController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const result = await this.authService.login(dto, (req as any).deviceType);
-    this.setAuthCookies(res, result.refreshToken, result.csrfToken);
-    const { refreshToken, ...body } = result;
+    const deviceType = (req as any).deviceType;
+    const result = await this.authService.login(dto, deviceType);
+    const { refreshToken, csrfToken, ...body } = result;
+
+    // Native apps have no cookie jar and no CSRF exposure, so they get the
+    // refresh token in the body and store it in Keychain / Keystore. Browsers
+    // keep the httpOnly cookie, which keeps the long-lived token unreadable
+    // to scripts. docs/guide/mobile-clients.
+    if (isAppDevice(deviceType)) return { ...body, refreshToken };
+
+    this.setAuthCookies(res, refreshToken, csrfToken);
     return body;
   }
 
@@ -110,9 +124,11 @@ export class AuthController {
   @ApiOperation({
     summary: 'Rotate tokens',
     description:
-      'Exchanges the httpOnly refresh_token cookie for a new access/refresh ' +
-      'pair (rotation). Requires the x-csrf-token header matching the ' +
-      'csrf_token cookie.',
+      'Rotates the refresh token. Browsers send the httpOnly refresh_token ' +
+      'cookie and must include the x-csrf-token header matching the ' +
+      'csrf_token cookie; native apps post { refreshToken } in the body, ' +
+      'where no cookie exists for CSRF to apply to, and receive the new ' +
+      'refresh token in the response body.',
   })
   @ApiResponse({
     status: 200,
@@ -123,15 +139,26 @@ export class AuthController {
   })
   @ApiResponse({ status: 401, description: 'Refresh token invalid/revoked.' })
   async refresh(
+    @Body() dto: RefreshDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    const token = req.cookies?.[REFRESH_COOKIE];
-    if (!token) throw new UnauthorizedException('No refresh token cookie');
-    const tokens = await this.authService.refresh(
-      token,
-      (req as any).deviceType,
-    );
+    // Respond the same way the caller authenticated. Driven by where the
+    // token actually came from, NOT by x-device-type: that header is
+    // client-supplied, and the CSRF guard keys off the cookie for the same
+    // reason.
+    const cookieToken = req.cookies?.[REFRESH_COOKIE];
+    const token = cookieToken ?? dto?.refreshToken;
+    if (!token) {
+      throw new UnauthorizedException(
+        'No refresh token: send the refresh_token cookie, or refreshToken in the body',
+      );
+    }
+
+    const tokens = await this.authService.refresh(token, (req as any).deviceType);
+
+    if (!cookieToken) return { accessToken: tokens.accessToken, refreshToken: tokens.refreshToken };
+
     this.setAuthCookies(res, tokens.refreshToken, tokens.csrfToken);
     return { accessToken: tokens.accessToken };
   }
@@ -153,10 +180,15 @@ export class AuthController {
   })
   async logout(
     @CurrentUser() user: AuthUser,
+    @Body() dto: RefreshDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ) {
-    await this.authService.logout(user.id, req.cookies?.[REFRESH_COOKIE]);
+    const cookieToken = req.cookies?.[REFRESH_COOKIE];
+    await this.authService.logout(user.id, cookieToken ?? dto?.refreshToken);
+
+    // Clearing cookies an app never had is harmless, so this stays
+    // unconditional rather than branching on the device type.
     res.clearCookie(REFRESH_COOKIE, { path: '/api/v1/system' });
     res.clearCookie(CSRF_COOKIE, { path: '/' });
     return { success: true };

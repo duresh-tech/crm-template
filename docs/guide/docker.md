@@ -146,8 +146,10 @@ Both services probe themselves with Node's global `fetch`, so neither image
 installs `curl` or `wget`.
 
 The API's probe **must** send `x-device-type: website`. `DeviceHeaderGuard` is
-registered globally with no bypass, so a request without that header gets a
-`400` — a naive probe would report the service permanently unhealthy:
+registered globally, and its single `@SkipDeviceHeader()` bypass exists only
+for Caddy's on-demand TLS check, which issues a bare GET and cannot set
+headers. Any other request without that header gets a `400` — a naive probe
+would report the service permanently unhealthy:
 
 ```bash
 curl -s -H 'x-device-type: website' http://localhost:4000/api/v1/system/health

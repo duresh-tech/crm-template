@@ -8,9 +8,10 @@ import { PrismaService } from '../prisma/prisma.service';
  * Liveness/readiness probe for container orchestration (compose
  * `depends_on: service_healthy`, Docker HEALTHCHECK, k8s probes).
  *
- * Note for probe authors: `DeviceHeaderGuard` is registered globally and has
- * no bypass, so a probe must send `x-device-type: website` or it gets a 400.
- * Both Dockerfiles do exactly that.
+ * Note for probe authors: `DeviceHeaderGuard` is registered globally, and its
+ * one bypass (`@SkipDeviceHeader()`) exists only for Caddy's on-demand TLS
+ * check. A probe must therefore send `x-device-type: website` or it gets a
+ * 400 - both Dockerfiles and the compose healthchecks do exactly that.
  */
 @ApiTags('System / Health')
 @Controller('system/health')

@@ -45,6 +45,12 @@ const baseSchema = z.object({
   JWT_REFRESH_EXPIRES_IN: z.string().min(1).default('7d'),
   COOKIE_SECURE: booleanish('false'),
 
+  // ---- Reverse proxy ----
+  // Hop count (usually '1') when a proxy fronts the API, so Express resolves
+  // the real client address for rate limiting. Empty trusts nothing. See the
+  // block in main.ts for why this is a count and not `true` or an IP list.
+  TRUST_PROXY: z.string().trim().optional(),
+
   // ---- CORS ----
   // Must be non-empty: main.ts turns an empty list into `origin: false`.
   CORS_ORIGINS: z
@@ -58,6 +64,10 @@ const baseSchema = z.object({
   // ---- Rate limiting ----
   THROTTLE_TTL_MS: intIn(1000, 3_600_000, 60_000),
   THROTTLE_LIMIT: intIn(1, 100_000, 100),
+  // Budget for native app device types. Mobile users share carrier NAT
+  // addresses, so the browser-sized limit would lock out whole ranges.
+  // Only widens the global default; per-route limits (login, setup) stand.
+  THROTTLE_LIMIT_APP: intIn(1, 1_000_000, 1000),
 
   // ---- Storage ----
   STORAGE_DRIVER: z.enum(['local', 's3']).default('local'),

@@ -22,6 +22,27 @@ async function bootstrap() {
   // connections close cleanly instead of being severed.
   app.enableShutdownHooks();
 
+  // ---- Reverse-proxy trust ----
+  // Behind the console's nginx gateway, Express would otherwise see the
+  // gateway's address as the client for every request - collapsing all users
+  // into one ThrottlerGuard bucket, so the global limit would throttle the
+  // whole instance and five bad logins from anyone would lock out everybody.
+  //
+  // A HOP COUNT, not `true`: trusting any X-Forwarded-For would let a client
+  // spoof its own address and escape rate limiting entirely. And not an IP
+  // list - the gateway's address on the crm-app network is DHCP-assigned, so
+  // there is nothing stable to list.
+  //
+  // snippets/proxy.conf SETS X-Forwarded-For to a single address rather than
+  // appending, so TRUST_PROXY=1 is correct whether or not the edge is
+  // running. Empty (the default) trusts nothing, which is right for a
+  // directly exposed API.
+  const trustProxy = (config.get<string>('TRUST_PROXY') ?? '').trim();
+  if (trustProxy) {
+    app.set('trust proxy', /^\d+$/.test(trustProxy) ? parseInt(trustProxy, 10) : trustProxy);
+    Logger.log(`Trusting proxy: ${trustProxy}`, 'Bootstrap');
+  }
+
   // ---- Security headers ----
   app.use(
     helmet({
